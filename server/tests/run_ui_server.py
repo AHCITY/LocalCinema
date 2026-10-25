@@ -10,7 +10,7 @@ import subprocess
 import threading
 import shutil
 
-root = app.APP_DIR / '.qa'
+root = app.APP_DIR / ('.qa/partial' if os.getenv('LC_QA_PARTIAL')=='1' else '.qa')
 media = root / 'media'
 media.mkdir(parents=True, exist_ok=True)
 app.DATA_DIR = root / 'data'
@@ -61,13 +61,13 @@ http.library.scan()
 # Optional visual fixture: reuse already cached public TMDB artwork, never user
 # profiles or external API calls. Synthetic videos remain the playback sources.
 if '--showcase' in sys.argv:
-    production = app.APP_DIR / '.media_server_data'
+    production = Path(os.getenv('LC_QA_ART_DIR', str(app.APP_DIR / '.media_server_data')))
     metadata_path = production / 'metadata.json'
     saved_metadata = json.loads(metadata_path.read_text(encoding='utf-8')) if metadata_path.exists() else {}
     samples = [(key, row['movie']) for key, row in saved_metadata.items()
                if isinstance(row, dict) and isinstance(row.get('movie'), dict)
                and (production / 'tmdb_backdrops' / (key+'.jpg')).exists()]
-    for item, (key, movie) in zip(http.library.items.values(), samples):
+    for item, (key, movie) in zip([v for v in http.library.items.values() if not v.get('download') or v['download'].get('complete')], samples):
         http.metadata[item['id']] = {'signature':app.file_signature(item), 'movie':{**movie,'metadataVersion':2}}
         for source, destination in [('tmdb_backdrops',app.TMDB_BACKDROP_DIR),('tmdb_artwork',app.TMDB_ART_DIR)]:
             original = production / source / (key+'.jpg')

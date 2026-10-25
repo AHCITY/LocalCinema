@@ -4,7 +4,7 @@ A lightweight home-network media server, browser interface, and native Android T
 
 ![Android TV interface](docs/assets/android-ui-home.png)
 
-*Actual API21 emulator capture using synthetic test media; movie posters are not bundled.*
+*Actual API21 emulator capture with cached TMDB artwork. Movie artwork belongs to its respective rights holders; test playback uses synthetic clips.*
 
 ## Downloads
 

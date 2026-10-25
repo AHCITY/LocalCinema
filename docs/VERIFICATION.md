@@ -21,4 +21,4 @@ From server/: `python -m unittest discover -s tests -v`. Some tests require FFmp
 
 PartialTests uses the optional localhost:8767 fixture (`LC_QA_PORT=8767`, `LC_QA_PARTIAL=1`) and retains the currently failing regression case.
 
-Screenshots under docs/assets are real emulator captures of synthetic QA media and test profiles. They do not imply phone APK support; use the responsive website on phones.
+Screenshots under docs/assets are real emulator captures of QA profiles. The featured screenshot uses cached TMDB artwork at the owner’s request; playback fixtures are synthetic. A later showcase capture reached the banner successfully but then encountered the known incomplete-file preparation failure. They do not imply phone APK support; use the responsive website on phones.
