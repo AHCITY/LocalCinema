@@ -1,0 +1,1 @@
+Profile animals: Twemoji 17.0.3, Copyright Twitter, Inc. and other contributors. Graphics licensed CC BY 4.0. Source: https://github.com/jdecked/twemoji/tree/v17.0.3/assets/svg . SVG artwork is unmodified; LocalCinema adds CSS backgrounds and padding. License: https://creativecommons.org/licenses/by/4.0/ .

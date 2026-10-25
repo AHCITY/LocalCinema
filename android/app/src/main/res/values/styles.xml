@@ -1,0 +1,16 @@
+<resources>
+    <style name="CinemaTheme" parent="android:style/Theme.Holo.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#101114</item>
+        <item name="android:colorBackground">#101114</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:seekBarStyle">@style/CinemaSeekBar</item>
+    </style>
+    <style name="CinemaSeekBar" parent="android:style/Widget.Holo.SeekBar">
+        <item name="android:minHeight">3dp</item>
+        <item name="android:maxHeight">3dp</item>
+    </style>
+</resources>

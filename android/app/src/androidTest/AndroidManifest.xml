@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tv.localcinema.tests">
+    <uses-sdk android:minSdkVersion="14" android:targetSdkVersion="28" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="LocalCinema isolated tests" />
+    <instrumentation android:name="tv.localcinema.tests.SmokeTests" android:targetPackage="tv.localcinema" android:label="LocalCinema tests" />
+    <instrumentation android:name="tv.localcinema.tests.ReloadTests" android:targetPackage="tv.localcinema" android:label="LocalCinema reload tests" />
+    <instrumentation android:name="tv.localcinema.tests.UiUpgradeTests" android:targetPackage="tv.localcinema" android:label="LocalCinema UI checks" />
+    <instrumentation android:name="tv.localcinema.tests.PartialTests" android:targetPackage="tv.localcinema" android:label="Progressive playback checks" />
+</manifest>

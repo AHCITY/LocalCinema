@@ -1,0 +1,9 @@
+{
+  "package": "@videojs/cdn",
+  "version": "10.2.0",
+  "registry": "https://registry.npmjs.org/@videojs/cdn/-/cdn-10.2.0.tgz",
+  "integrity": "sha512-prkTxxd5h5FcEafOfBKdSKABBHQUAirExL4/DPckQajngE8xpnR4PnkvdBCue5J0Hr064C6CXXGiE0om5kSxXA==",
+  "verified": "2026-10-24",
+  "identicalFiles": 105,
+  "differentFiles": []
+}

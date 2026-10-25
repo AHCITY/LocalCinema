@@ -1,0 +1,17 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'tv.localcinema'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'tv.localcinema'
+        minSdk 14
+        targetSdk 28
+        versionCode 3
+        versionName '1.1'
+        testInstrumentationRunner 'tv.localcinema.tests.SmokeTests'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    buildTypes { release { minifyEnabled false } }
+}
+// Deliberately no AndroidX, Play Services, WebView, native-code or player dependencies.
+// Release signing is supplied externally; do not commit a private signing key.

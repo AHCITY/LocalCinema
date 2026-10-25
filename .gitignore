@@ -1,0 +1,36 @@
+# Secrets and personal runtime data
+.env
+.env.*
+!.env.example
+**/.media_server_data/
+**/.qa/
+*.keystore
+*.jks
+local.properties
+# Build and local tools
+**/build/
+**/dist/
+.gradle/
+**/__pycache__/
+*.py[cod]
+.android-tools/
+release/
+# Media never belongs in source history
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.mp3
+*.torrent
+*.part
+*.!qB
+*.fdmdownload
+# Private reports
+android/docs/TV-COMPATIBILITY.md
+android/docs/installed-build.json
+
+android/tools/download_sdk_parts.py
+**/.qa*/
+*.MOV
+*.MP4
