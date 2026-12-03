@@ -49,12 +49,16 @@ def backend():
                     stop.set()
     threading.Thread(target=commands, daemon=True).start()
     sys.argv.remove('--backend')
-    server.main(stop_event=stop)
+    def mark_ready():
+        flag = os.environ.get('LOCALCINEMA_READY_FILE')
+        if flag:
+            Path(flag).touch()
+    server.main(stop_event=stop, on_ready=mark_ready)
 
 
 def desktop():
     import webview
-    from core import Manager, verify_server
+    from core import Manager
     from native import attach_fullscreen
     manager = Manager()
     instance = tray = None
@@ -120,8 +124,10 @@ def desktop():
     window.events.loaded += loaded
     def open_library():
         try:
-            found=verify_server('http://127.0.0.1:'+str(manager.config['port']))
-            viewer=webview.create_window('LocalCinema',found['url'],width=1280,height=800,min_size=(800,560),background_color='#101010')
+            state = manager.state()
+            if not state['online']:
+                raise ValueError('Start the server before opening its library.')
+            viewer=webview.create_window('LocalCinema',state['localUrl'],width=1280,height=800,min_size=(800,560),background_color='#101010')
             attach_fullscreen(viewer)
         except (OSError,ValueError):
             manager.error='Start the server before opening its library.'

@@ -149,16 +149,18 @@ class Manager:
             media = Path(self.config['media'])
             if not media.is_dir():
                 raise ValueError('Choose an existing media folder first.')
-            try:
-                verify_server('http://127.0.0.1:' + str(self.config['port']))
-            except (OSError, ValueError):
-                pass
-            else:
-                raise ValueError('A server already uses this port. Open its library, or choose another port. This app will not stop a server it did not start.')
             with socket.socket() as probe:
+                if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
+                    probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 try:
                     probe.bind(('0.0.0.0', self.config['port']))
                 except OSError:
+                    try:
+                        verify_server('http://127.0.0.1:' + str(self.config['port']))
+                    except (OSError, ValueError):
+                        pass
+                    else:
+                        raise ValueError('A server already uses this port. Open its library, or choose another port. This app will not stop a server it did not start.') from None
                     raise ValueError('This port is unavailable. Close the app using it, or choose another port in Connection options.') from None
             data = Path(self.config['data'])
             data.mkdir(parents=True, exist_ok=True)
@@ -175,6 +177,7 @@ class Manager:
             env['PYTHONUNBUFFERED'] = '1'
             self.stop_file = self.home / ('stop-' + secrets.token_hex(16))
             env['LOCALCINEMA_STOP_FILE'] = str(self.stop_file)
+            env['LOCALCINEMA_READY_FILE'] = str(self.stop_file.with_suffix('.ready'))
             env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
             if self.config['tools']:
                 env['PATH'] = self.config['tools'] + os.pathsep + env.get('PATH', '')
@@ -202,6 +205,7 @@ class Manager:
             if self.stop_file:
                 self.stop_file.unlink(missing_ok=True)
                 self.stop_file.with_suffix('.reload').unlink(missing_ok=True)
+                self.stop_file.with_suffix('.ready').unlink(missing_ok=True)
             if self.log_handle:
                 self.log_handle.close()
                 self.log_handle = None
@@ -250,15 +254,18 @@ class Manager:
             self.compat_process = None;self.compat_job = None
 
     def state(self):
-        with self.lock:self._compatibility_result()
-        port = self.config['port']
-        online = False
-        try:
-            verify_server('http://127.0.0.1:' + str(port))
-            online = True
-        except (OSError, ValueError):
-            pass
         with self.lock:
+            self._compatibility_result()
+            port = self.config['port']
+            online = False
+            if self.running and self.stop_file:
+                online = self.stop_file.with_suffix('.ready').is_file()
+            elif not self.running:
+                try:
+                    verify_server('http://127.0.0.1:' + str(port))
+                    online = True
+                except (OSError, ValueError):
+                    pass
             if self.process and self.process.poll() is not None:
                 self.stop()
                 self.error = 'The server stopped before it was available. Open diagnostics for the local server log.'
@@ -277,5 +284,5 @@ class Manager:
         ffmpeg = shutil.which('ffmpeg', path=tools + os.pathsep + os.environ.get('PATH', ''))
         return {'version': VERSION, 'config': self.config, 'online': online, 'owned': self.running,
                 'urls': [f'http://{x}:{port}' for x in local_ips()],
-                'localUrl': f'http://localhost:{port}', 'metadata': configured,
+                'localUrl': f'http://127.0.0.1:{port}', 'metadata': configured,
                 'thumbnails': bool(ffmpeg), 'error': self.error, 'compatibility':self.compat_status, 'preparing':bool(self.compat_process and self.compat_process.poll() is None)}

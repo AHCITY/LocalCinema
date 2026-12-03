@@ -1,11 +1,11 @@
 # Changes
 
-## 1.4.0 — 2026-12-02
+## 1.4.0 — 2026-12-03
 
 - Added Personal Media to the website, desktop viewer and Android TV. It keeps uploaded photos and videos separate from movies and series and uses the same PIN profile across devices.
 - Uploads show progress, cancellation and per-file results. The server streams uploads to disk and publishes each original only after it has finished writing.
 - Added browser photo and video previews, native TV previews, and an option to save original files from the website. Playback and photo decoding follow the formats supported by each device.
-- Fixed a desktop startup path where the backend could wait on a library scan or network diagnostics before replying. The manager now bounds readiness checks and surfaces failed or exited backends with a link to local diagnostics.
+- Fixed a desktop startup path where the backend could wait on a library scan or network diagnostics. The owned backend now reports readiness directly, so a failed manager HTTP probe can no longer stop a running server. Startup failures surface with a link to local diagnostics.
 
 ## 1.3.0 — 2026-12-02 (local UI update)
 

@@ -145,6 +145,19 @@ class DesktopTests(unittest.TestCase):
         self.assertFalse(state['owned'])
         self.assertIn('Open diagnostics', state['error'])
 
+    def test_owned_backend_reports_ready_without_the_gui_http_probe(self):
+        self.manager.process = Mock()
+        self.manager.process.poll.return_value = None
+        self.manager.stop_file = self.manager.home / 'test-stop'
+        self.manager.stop_file.with_suffix('.ready').touch()
+        self.manager.start_deadline = time.monotonic() - 1
+        with patch('core.verify_server', side_effect=TimeoutError) as probe, patch('core.local_ips', return_value=[]):
+            state = self.manager.state()
+        self.assertTrue(state['online'])
+        self.assertTrue(state['owned'])
+        self.assertIsNone(self.manager.start_deadline)
+        probe.assert_not_called()
+
     def test_real_backend_lifecycle_and_range(self):
         media = self.home / 'media'
         media.mkdir()

@@ -1103,7 +1103,7 @@ def startup_banner(host, port, root):
     print(f"  Media     {root}\n  Ctrl+C to stop.\n", flush=True)
 
 
-def main(stop_event=None):
+def main(stop_event=None, on_ready=None):
     parser = argparse.ArgumentParser(description="Local network media library")
     parser.add_argument("--media", default=os.environ.get("MEDIA_DIR", str(HOME_DIR)), help="Media directory (default: application folder)")
     parser.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"), help="Bind address")
@@ -1170,6 +1170,8 @@ def main(stop_event=None):
             server.shutdown()
         threading.Thread(target=desktop_shutdown, name="desktop-shutdown", daemon=True).start()
     try:
+        if on_ready is not None:
+            on_ready()
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down LocalCinema...")
