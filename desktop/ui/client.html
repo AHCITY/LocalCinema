@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'"><title>LocalCinema</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div id="client" class="hidden client">
+  <header><div class="brand"><span class="mark">L</span>LocalCinema</div></header>
+  <main class="connection">
+    <section class="intro" aria-labelledby="connection-title">
+      <h1 id="connection-title">Connect to your library</h1>
+      <p>Keep LocalCinema Server running on the computer that stores your media. Both devices should be on the same home network.</p>
+      <div id="saved-server" class="saved-server hidden">
+        <span>Last connected server</span>
+        <strong id="saved-address"></strong>
+        <button type="button" id="reconnect" class="secondary">Reconnect</button>
+      </div>
+    </section>
+    <section class="connect-panel" aria-labelledby="discovery-title">
+      <div class="section-heading"><h2 id="discovery-title">Network discovery</h2><button type="button" class="quiet" id="discover">Search again</button></div>
+      <div id="discovery-status" class="searching" role="status"><span class="spinner" aria-hidden="true"></span><span>Looking on your network…</span></div>
+      <div id="servers"></div>
+      <p id="connection-error" class="notice error hidden" role="alert"></p>
+      <form id="connect-form">
+        <label for="address">Connect by address</label>
+        <div class="input-action"><input id="address" placeholder="192.168.1.10:8000" autocomplete="off" spellcheck="false" aria-describedby="address-hint" required><button class="primary" type="submit" id="connect">Connect</button></div>
+        <p id="address-hint" class="hint">Use the address shown under Connection in LocalCinema Server.</p>
+      </form>
+    </section>
+  </main><footer><span>LocalCinema <span class="version"></span></span></footer>
+</div>
+<div id="boot" class="boot"><span class="mark">L</span><span>Opening LocalCinema…</span></div>
+<script src="client.js"></script></body></html>

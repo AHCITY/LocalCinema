@@ -22,7 +22,9 @@ Without signing configuration this produces an **unsigned, non-installable** rel
 
 The launcher always asks for a profile. Returning from a movie retains that profile and browsing context. Search, profile editing and server entry use the built-in D-pad keyboard. Settings contains profile management, library refresh, preferences and connection controls.
 
-Timeline Left/Right starts at one second, then accelerates with the held key; release stops acceleration. Explicit skip buttons use ten seconds. Old Android may seek to an earlier keyframe. Auto fills near-matching aspect ratios with at most 6% total cropping on an axis, otherwise uses Fit. Crop preserves proportions; Stretch explicitly permits distortion. Encoded black bars cannot be detected reliably or removed automatically.
+While controls are hidden, OK toggles play and pause, Up or Down reveals the controls, and Left or Right seeks ten seconds. Hold Left or Right to seek faster. With the controls visible, Up from the button row focuses the timeline, where Left or Right starts at one second. Down returns to Play. Explicit skip buttons seek ten seconds. Back exits the player and restores browsing focus. Older decoders may seek to an earlier keyframe.
+
+Auto fills near-matching aspect ratios with at most 6% total cropping on an axis and uses Fit for other ratios. Crop preserves proportions. Stretch permits distortion. Encoded black bars cannot be detected reliably or removed automatically.
 
 Track selection requires supported platform APIs/containers; timed text support is limited to the framework decoder. External trailers require a suitable installed application and internet. Unsupported codecs are not transcoded. The app is landscape/TV-oriented; phones should use the website.
 

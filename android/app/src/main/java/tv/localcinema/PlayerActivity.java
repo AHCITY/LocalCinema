@@ -39,6 +39,8 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   private boolean focusGranted, ducked;
   private int generation;
   private final SeekGesture seekGesture = new SeekGesture();
+  private boolean personal;
+  private int revealKey = KeyEvent.KEYCODE_UNKNOWN;
   private volatile boolean partial, downloadReady, waitingForData;
   private volatile double playableSeconds;
   private double failedAvailable=-1;
@@ -63,7 +65,9 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   private final Runnable hide =
       new Runnable() {
         public void run() {
-          if (playing && !dragging) {
+          android.view.accessibility.AccessibilityManager accessibility =
+              (android.view.accessibility.AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
+          if (playing && !dragging && (accessibility == null || !accessibility.isTouchExplorationEnabled())) {
             controls.setVisibility(View.INVISIBLE);
             top.setVisibility(View.INVISIBLE);
             surface.setFocusable(true);
@@ -89,8 +93,8 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
                 }
               });
           if (!dragging && duration > 0) seek.setProgress((int) (10000L * position / duration));
-          clock.setText(Movie.time(position / 1000.0) + " / " + Movie.time(duration / 1000.0));
-          play.setText(playing ? "Pause" : "Play");
+          if (!dragging) clock.setText(Movie.time(position / 1000.0) + " / " + Movie.time(duration / 1000.0));
+          updatePlayButton();
           ui.postDelayed(this, 1000);
         }
       };
@@ -147,7 +151,10 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     app = (CinemaApp) getApplication();
     owner = app.session;
     ownerEpoch = app.epoch;
-    movie = app.movie(getIntent().getStringExtra("id"));
+    String id = getIntent().getStringExtra("id");
+    personal = getIntent().getBooleanExtra("personal", false);
+    movie = personal && id != null && id.matches("[a-f0-9]{32}")
+        ? new Movie(Api.object("id", id, "name", getIntent().getStringExtra("name"))) : app.movie(id);
     if (owner == null || movie == null) {
       finish();
       return;
@@ -189,22 +196,19 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
           }
         });
     top = Ui.row(this);
-    top.setPadding(dp(20), dp(12), dp(20), dp(12));
+    top.setPadding(dp(28), dp(12), dp(28), dp(12));
     top.setBackgroundDrawable(
         new android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
             new int[] {0xe6000000, 0x00000000}));
-    Ui.addButton(
-        top,
-        new PlayerButton(
-            this,
-            "‹",
-            new Runnable() {
-              public void run() {
-                finish();
-              }
-            }));
-    title = Ui.label(this, movie.title, 22);
+    PlayerButton back = new PlayerButton(this, "‹", new Runnable() {
+      public void run() { finish(); }
+    });
+    back.setId(R.id.player_back);
+    back.setNextFocusDownId(R.id.player_timeline);
+    Ui.addButton(top, back);
+    title = Ui.label(this, movie.title, 25);
+    title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
     title.setPadding(dp(12), 0, 0, 0);
     Ui.ellipsis(title, 1);
     top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
@@ -214,26 +218,28 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     subtitles.setShadowLayer(3, 1, 1, Color.BLACK);
     FrameLayout.LayoutParams subtitlePosition =
         new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-    subtitlePosition.setMargins(dp(40), 0, dp(40), dp(130));
+    subtitlePosition.setMargins(dp(40), 0, dp(40), dp(155));
     stage.addView(subtitles, subtitlePosition);
     controls = Ui.column(this);
-    controls.setPadding(dp(32), dp(32), dp(32), dp(20));
+    controls.setPadding(dp(32), dp(26), dp(32), dp(20));
     controls.setBackgroundDrawable(
         new android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[] {0x00000000, 0xe6000000}));
+            new int[] {0x00101114, 0xe6101114, 0xff101114}));
     seek = new CinemaSeekBar(this);
+    seek.setId(R.id.player_timeline);
+    seek.setFocusable(true);
+    seek.setNextFocusUpId(R.id.player_back);
+    seek.setNextFocusDownId(R.id.player_play);
     seek.setMax(10000);
-    Ui.seekStyle(seek);
     seek.setContentDescription("Playback position");
     seek.setOnSeekBarChangeListener(
         new SeekBar.OnSeekBarChangeListener() {
           public void onProgressChanged(SeekBar bar, int value, boolean user) {
-            if (user)
-              clock.setText(
-                  Movie.time(duration * value / 10000000.0)
-                      + " / "
-                      + Movie.time(duration / 1000.0));
+            if (!user) return;
+            int target = (int) (duration * (value / 10000.0));
+            clock.setText(Movie.time(target / 1000.0) + " / " + Movie.time(duration / 1000.0));
+            if (!dragging) seekTo(target);
           }
 
           public void onStartTrackingTouch(SeekBar bar) {
@@ -260,36 +266,22 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
         });
     controls.addView(seek, new LinearLayout.LayoutParams(-1, dp(36)));
     LinearLayout row = Ui.row(this);
-    Ui.addButton(
-        row,
-        new PlayerButton(
-            this,
-            "−10s",
-            new Runnable() {
-              public void run() {
-                seekBy(-10000);
-              }
-            }));
-    play =
-        new PlayerButton(
-            this,
-            "Play",
-            new Runnable() {
-              public void run() {
-                toggle();
-              }
-            });
-    row.addView(play, 0, new LinearLayout.LayoutParams(dp(56), dp(52)));
-    Ui.addButton(
-        row,
-        new PlayerButton(
-            this,
-            "+10s",
-            new Runnable() {
-              public void run() {
-                seekBy(10000);
-              }
-            }));
+    PlayerButton rewind = new PlayerButton(this, "−10s", new Runnable() {
+      public void run() { seekBy(-10000); }
+    });
+    rewind.setId(R.id.player_rewind);
+    play = new PlayerButton(this, "Play", new Runnable() {
+      public void run() { toggle(); }
+    });
+    play.setId(R.id.player_play);
+    Ui.primary(play);
+    PlayerButton forward = new PlayerButton(this, "+10s", new Runnable() {
+      public void run() { seekBy(10000); }
+    });
+    forward.setId(R.id.player_forward);
+    Ui.addButton(row, rewind);
+    Ui.addButton(row, play);
+    Ui.addButton(row, forward);
     clock = Ui.label(this, "0:00 / 0:00", 16);
     clock.setPadding(dp(12), 0, 0, 0);
     row.addView(clock, new LinearLayout.LayoutParams(0, -2, 1));
@@ -303,6 +295,9 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
               }
             });
     Ui.addButton(row, gear);
+    gear.setId(R.id.player_settings);
+    for (View button : new View[] {rewind, play, forward, gear})
+      button.setNextFocusUpId(R.id.player_timeline);
     controls.addView(row);
     stage.addView(controls, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
     loading = Ui.label(this, "Opening movie…", 20);
@@ -341,6 +336,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     active = false;
     ui.removeCallbacks(downloadPoll);
     seekGesture.release();
+    revealKey = KeyEvent.KEYCODE_UNKNOWN;
     ui.removeCallbacks(ticker);
     ui.removeCallbacks(saver);
     ui.removeCallbacks(stalled);
@@ -539,7 +535,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
               headers.put("Cookie", owner.cookie);
               headers.put("User-Agent", "LocalCinema-TV/1.1");
               p.setDataSource(
-                  PlayerActivity.this, Uri.parse(owner.base + "/media/" + movie.id), headers);
+                  PlayerActivity.this, Uri.parse(owner.base + (personal ? "/personal-file/" : "/media/") + movie.id), headers);
               p.prepareAsync();
             } catch (final Exception e) {
               releaseEngine();
@@ -584,6 +580,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
               ui.removeCallbacks(stalled);
               ui.removeCallbacks(missingVideo);
               ui.postDelayed(missingVideo, 10000);
+              updatePlayButton();
               showControls();
             }
           });
@@ -632,6 +629,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   }
 
   private void save(boolean completed) {
+    if (personal) return;
     if (owner == null || !startedOnce || duration <= 0) return;
     JSONObject update =
         Api.object(
@@ -678,6 +676,9 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
                 if (media.isPlaying()) media.pause();
                 position = media.getCurrentPosition();
                 playing = false;
+                ui.post(new Runnable() {
+                  public void run() { updatePlayButton(); }
+                });
                 save(false);
               } catch (IllegalStateException ignored) {
               }
@@ -687,12 +688,20 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     showControls();
   }
 
+  private void updatePlayButton() {
+    String action = playing ? "Pause" : ended ? "Replay" : "Play";
+    if (!action.contentEquals(play.getText())) play.setText(action);
+  }
+
   private void handleSeekKey(KeyEvent event) {
     if(event.getAction()==KeyEvent.ACTION_UP){seekGesture.release();return;}
     if(event.getAction()!=KeyEvent.ACTION_DOWN)return;
     int step=seekGesture.step(event.getKeyCode()==KeyEvent.KEYCODE_DPAD_RIGHT?1:-1,
         event.getDownTime(),event.getEventTime(),event.getRepeatCount());
-    if(step!=0)seekBy(step*1000);
+    if (step != 0) {
+      if (event.getKeyCode() == revealKey) step = (step < 0 ? -1 : 1) * Math.max(10, Math.abs(step));
+      seekBy(step * 1000);
+    }
   }
 
   private void seekBy(int delta) {
@@ -1086,16 +1095,25 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
 
   @Override
   public boolean dispatchKeyEvent(KeyEvent event) {
-    if (event.getAction() == KeyEvent.ACTION_UP &&
-        (event.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT || event.getKeyCode()==KeyEvent.KEYCODE_DPAD_RIGHT)) seekGesture.release();
+    int key = event.getKeyCode();
+    boolean horizontal = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
+    boolean navigation = key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER;
+    boolean transport = key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || key == KeyEvent.KEYCODE_SPACE;
+    if (event.getAction() == KeyEvent.ACTION_UP) {
+      if (horizontal) seekGesture.release();
+      if (key == revealKey) {
+        revealKey = KeyEvent.KEYCODE_UNKNOWN;
+        return true;
+      }
+      if (transport) return true;
+    }
     if (event.getAction() == KeyEvent.ACTION_DOWN) {
-      int key = event.getKeyCode();
       if (key == KeyEvent.KEYCODE_MEDIA_STOP) {
         finish();
         return true;
       }
-      if (key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || key == KeyEvent.KEYCODE_SPACE) {
-        toggle();
+      if (transport) {
+        if (event.getRepeatCount() == 0) toggle();
         return true;
       }
       if (key == KeyEvent.KEYCODE_MEDIA_PLAY) {
@@ -1120,22 +1138,18 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
         seekBy(-10000);
         return true;
       }
-      if (controls != null && controls.getVisibility() != View.VISIBLE) {
-        if (key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT) {
+      if ((navigation || key == KeyEvent.KEYCODE_ENTER)
+          && controls != null && controls.getVisibility() != View.VISIBLE) revealKey = key;
+      if (key == revealKey) {
+        showControls();
+        if (horizontal) {
+          seek.requestFocus();
           handleSeekKey(event);
-          return true;
-        }
-        if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
-          toggle();
-          showControls();
-          return true;
-        }
-        if (key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN) {
-          showControls();
-          return true;
-        }
+        } else if (event.getRepeatCount() == 0
+            && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)) toggle();
+        return true;
       }
-      if (key >= 19 && key <= 23) showControls();
+      if (navigation || key == KeyEvent.KEYCODE_ENTER) showControls();
     }
     return super.dispatchKeyEvent(event);
   }

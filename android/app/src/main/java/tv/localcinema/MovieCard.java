@@ -17,7 +17,7 @@ public final class MovieCard extends LinearLayout {
     app = a;
     landscape = wide;
     setOrientation(VERTICAL);
-    setPadding(dp(3), dp(3), dp(3), dp(7));
+    setPadding(dp(5), dp(5), dp(5), dp(10));
     Ui.focusable(this);
     art = new ArtView(c, a, a.session, "", dp(wide ? 218 : 140), dp(wide ? 119 : 201));
     addView(art, new LayoutParams(-1, dp(wide ? 119 : 201)));
@@ -25,12 +25,12 @@ public final class MovieCard extends LinearLayout {
     progress.setMax(1000);
     progress.setProgressDrawable(Ui.progressTrack(c));
     addView(progress, new LayoutParams(-1, dp(4)));
-    title = Ui.label(c, "", 15);
+    title = Ui.label(c, "", 16);
     title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
     Ui.ellipsis(title, 2);
     title.setPadding(dp(5), dp(7), dp(5), 0);
     addView(title);
-    meta = Ui.text(c, "", 12, Ui.MUTED);
+    meta = Ui.text(c, "", 13, Ui.MUTED);
     Ui.ellipsis(meta, 1);
     meta.setPadding(dp(5), dp(4), dp(5), 0);
     addView(meta);
@@ -41,7 +41,6 @@ public final class MovieCard extends LinearLayout {
   }
 
   public void bind(Movie m) {
-    setContentDescription(m.title);
     art.forMovie(m, landscape);
     title.setText(m.title);
     org.json.JSONObject download=m.raw.optJSONObject("download");
@@ -50,6 +49,7 @@ public final class MovieCard extends LinearLayout {
         landscape && app.progress(m.id) > 0
             ? "Resume at " + Movie.time(app.progress(m.id))
             : m.info());
+    setContentDescription(meta.length() > 0 ? m.title + ", " + meta.getText() : m.title);
     progress.setTag(m.id);
     double d = app.duration(m.id);
     progress.setProgress(d > 0 ? (int) Math.min(1000, app.progress(m.id) / d * 1000) : 0);

@@ -1,6 +1,36 @@
 # Changes
 
+## 1.4.0 — 2026-12-02
 
+- Added Personal Media to the website, desktop viewer and Android TV. It keeps uploaded photos and videos separate from movies and series and uses the same PIN profile across devices.
+- Uploads show progress, cancellation and per-file results. The server streams uploads to disk and publishes each original only after it has finished writing.
+- Added browser photo and video previews, native TV previews, and an option to save original files from the website. Playback and photo decoding follow the formats supported by each device.
+- Fixed a desktop startup path where the backend could wait on a library scan or network diagnostics before replying. The manager now bounds readiness checks and surfaces failed or exited backends with a link to local diagnostics.
+
+## 1.3.0 — 2026-12-02 (local UI update)
+
+- TV now shows more of the home library below the featured title and restores focus when returning from details or playback.
+- TV playback controls have explicit D-pad focus paths, a clearer timeline and dedicated remote shortcuts when controls are hidden.
+- The web and desktop library retains its dark red theme, adds film and series filters and opens large catalogs in batches of 72.
+- Artwork completion updates images in place and reads completed thumbnail jobs from the server catalog. Manual rescans still check the media folders.
+- The desktop connection screen shows the last server, discovery results and connection errors together.
+
+## 1.3.0 — 2026-10-27 (desktop preview)
+
+- Added Windows desktop client and server manager using shared WebView2 UI.
+- Added Ubuntu desktop packages using GTK/WebKit and the same Python backend.
+- Added App/Server/Both installation choices, runtime detection and signed Microsoft prerequisite installers.
+- Added LAN discovery, remembered server identities and manual connection fallback.
+- Added folder, port, TMDB and thumbnail-tool settings; graceful shutdown affects only an owned server process.
+- Native host follows HTML player fullscreen without recreating playback.
+- Separate client/server executables and installers; viewer bundles exclude backend/admin code.
+- Simplified server pages, editable live TMDB keys with validation, default folders and manual artwork paths.
+- Windows native tray/single instance; Ubuntu Ayatana tray when supported, with a safe non-tray close fallback.
+- Fixed stale internal setup ports, persistent player fallback and resume reset while recovering the primary player.
+- Desktop surface double-click fullscreen preserves touch gestures and existing player controls.
+- Optional, explicitly confirmed compatibility copies via user-installed FFmpeg; completed copies share existing range delivery and history IDs.
+- Existing website, APK, profile data and streaming architecture retained.
+- README shortened; detailed build and compatibility notes moved to desktop documentation.
 
 ## 1.2.0 — 2026-10-25 (testing release)
 

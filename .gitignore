@@ -34,3 +34,5 @@ android/tools/download_sdk_parts.py
 **/.qa*/
 *.MOV
 *.MP4
+.venv/
+desktop/.venv/

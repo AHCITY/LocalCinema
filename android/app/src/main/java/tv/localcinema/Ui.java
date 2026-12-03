@@ -11,10 +11,11 @@ import android.view.*;
 import android.widget.*;
 
 public final class Ui {
-  public static final int BG = Color.rgb(16, 17, 20),
-      PANEL = Color.rgb(29, 31, 36),
-      MUTED = Color.rgb(177, 181, 191),
-      RED = Color.rgb(229, 9, 20);
+  public static final int BG = 0xff101114,
+      PANEL = 0xff1d1f24,
+      MUTED = 0xffc0c4d2,
+      RED = 0xffe50914,
+      FOCUS = Color.WHITE;
 
   public static int dp(Context c, float d) {
     return (int) (d * c.getResources().getDisplayMetrics().density + .5f);
@@ -38,29 +39,39 @@ public final class Ui {
   public static GradientDrawable shape(int color, int border) {
     GradientDrawable d = new GradientDrawable();
     d.setColor(color);
-    d.setCornerRadius(4);
-    if (border != 0) d.setStroke(3, border);
+    d.setCornerRadius(8);
+    if (border != 0) d.setStroke(4, border);
     return d;
   }
 
   @SuppressWarnings("deprecation")
   public static void focusable(View v) {
-    StateListDrawable states = new StateListDrawable();
-    states.addState(new int[] {android.R.attr.state_focused}, shape(0xff383d48, Color.WHITE));
-    states.addState(new int[] {android.R.attr.state_pressed}, shape(RED, Color.WHITE));
-    states.addState(new int[] {}, shape(PANEL, 0));
-    v.setBackgroundDrawable(states);
+    controlBackground(v, PANEL);
     v.setFocusable(true);
     v.setClickable(true);
+  }
+
+  @SuppressWarnings("deprecation")
+  private static void controlBackground(View view, int normal) {
+    StateListDrawable states = new StateListDrawable();
+    states.addState(new int[] {android.R.attr.state_pressed}, shape(RED, FOCUS));
+    states.addState(new int[] {android.R.attr.state_focused}, shape(normal == RED ? RED : 0xff383d48, FOCUS));
+    states.addState(new int[] {}, shape(normal, 0));
+    view.setBackgroundDrawable(states);
+  }
+
+  public static Button primary(Button button) {
+    controlBackground(button, RED);
+    return button;
   }
 
   public static Button button(Context c, String title, final Runnable action) {
     Button b = new Button(c);
     b.setText(title);
     b.setTextColor(Color.WHITE);
-    b.setTextSize(15);
+    b.setTextSize(16);
     b.setAllCaps(false);
-    b.setMinHeight(dp(c, 44));
+    b.setMinHeight(dp(c, 48));
     b.setMinimumWidth(dp(c, 72));
     b.setPadding(dp(c, 14), dp(c, 4), dp(c, 14), dp(c, 4));
     focusable(b);
@@ -75,11 +86,7 @@ public final class Ui {
 
   @SuppressWarnings("deprecation")
   public static void quiet(View view, boolean selected) {
-    StateListDrawable states = new StateListDrawable();
-    states.addState(new int[] {android.R.attr.state_focused}, shape(0x55494b52, Color.WHITE));
-    states.addState(new int[] {android.R.attr.state_pressed}, shape(RED, 0));
-    states.addState(new int[] {}, shape(selected ? 0xff303137 : Color.TRANSPARENT, 0));
-    view.setBackgroundDrawable(states);
+    controlBackground(view, selected ? PANEL : Color.TRANSPARENT);
   }
 
   public static LayerDrawable progressTrack(Context c) {
@@ -162,7 +169,7 @@ public final class Ui {
 
   public static void addButton(LinearLayout row, Button b) {
     LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-2, -2);
-    p.setMargins(0, 0, 8, 0);
+    p.setMargins(0, 0, dp(row.getContext(), 8), 0);
     row.addView(b, p);
   }
 

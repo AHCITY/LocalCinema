@@ -1,94 +1,99 @@
 # LocalCinema
 
-A lightweight home-network media server, browser interface, and native Android TV client. Your computer serves original media files directly; the website and TV app share profiles, metadata and playback progress.
+Your home media library on Windows, Ubuntu, Android TV and the web. The Python
+server streams original files across your LAN; every client shares the same
+profiles, artwork and playback progress.
 
-![Android TV interface](docs/assets/android-ui-home.png)
+![LocalCinema on Android TV](docs/assets/android-ui-home.png)
 
-*Actual API21 emulator capture with cached TMDB artwork. Movie artwork belongs to its respective rights holders; test playback uses synthetic clips.*
+## Builds
 
-## Downloads
+The [v1.4.0 release](https://github.com/AHCITY/LocalCinema/releases/tag/v1.4.0)
+contains Windows installers, the Ubuntu installer bundle, the Android TV APK
+and the standalone web server ZIP. On the development PC the same files are in
+**LocalCinema Setup** at the top of the workspace.
 
-- [Windows/Python server ZIP](https://github.com/AHCITY/LocalCinema/releases/download/v1.2.0/LocalCinema-Server-v1.2.0.zip)
-- [Android TV testing APK](https://github.com/AHCITY/LocalCinema/releases/download/v1.2.0/LocalCinema-TV-v1.2.0-debug.apk)
-- [SHA-256 checksums](https://github.com/AHCITY/LocalCinema/releases/download/v1.2.0/SHA256SUMS.txt)
+GitHub's [v1.2.0 testing tag](https://github.com/AHCITY/LocalCinema/tree/v1.2.0) marks the previous build.
+The repository is private and requires access.
 
-These downloads require repository access while the repository is private. The APK is a signed **debug/testing build**, not a Play Store release. Preserve the signing key privately to produce compatible updates.
+## Get started
+
+**On the media computer:** install **LocalCinema Server**, choose your media
+folder, then Start. On Windows, it can keep running in the system tray. Use Exit to stop sharing.
+For existing profiles, select the original folder containing `.env` and
+`.media_server_data` as the profiles/artwork folder; keep the media root unchanged.
+
+**On another computer:** install **LocalCinema App**. It discovers your LAN
+server, remembers the connection, and also accepts a manual address. Windows
+Setup offers App, Server or Both; Ubuntu's `sh install.sh` offers the same choices.
+
+**On a phone or browser:** open the LAN URL shown by the server.
+**On Android TV:** sideload the APK, open it and choose your server and profile.
+Android 5.0 is the primary target; actual playback depends on the TV's firmware.
+
+Windows Setup includes signed Microsoft prerequisite installers and skips
+runtimes already installed. Missing runtimes need internet; .NET setup may need
+administrator approval/restart. LocalCinema itself is unsigned. Ubuntu uses
+system GTK/WebKit/GStreamer packages. See [desktop installation and builds](desktop/README.md).
 
 ## Features
 
-- Recursive local media library, cached frame thumbnails, custom posters and optional TMDB metadata.
-- Dark responsive website with locally bundled Video.js 10, Video.js 8 and native browser fallback.
-- Native Java Android TV app: no WebView player, Google Play Services, runtime framework dependencies or bundled software decoders.
-- PIN-protected profiles, isolated preferences, Continue Watching and shared resume positions.
-- Featured title, All Movies, Movies/Series filters, search, genres, sorting, details, cast and external trailer links when metadata exists.
-- D-pad navigation, custom TV keyboard, first-launch profile selection and dark settings menus.
-- Native fullscreen, hardware-supported playback, volume, track selection where supported, Fit/Crop/Stretch and aspect-aware Auto.
-- HTTP byte-range delivery with bounded memory; no automatic transcoding or quality reduction.
-- Remembered server address and lightweight LAN discovery.
+- Responsive dark library with movies/series, search, featured titles and details.
+- Cached thumbnails, optional TMDB posters, descriptions, cast and trailer links.
+- PIN profiles, isolated preferences, Continue Watching and shared resume progress.
+- Personal Media for photos and clips you upload from a browser, desktop viewer or Android device. Open the same profile on the TV to see the files.
+- Browser/desktop Video.js controls with recoverable fallback; native Android playback.
+- Separate desktop viewer/server apps, remembered LAN connections and background server operation.
+- Optional, explicit FFmpeg compatibility copies; direct playback stays the default.
+- Fit, Crop, Stretch and aspect-aware Auto; original-quality HTTP range streaming.
+- TV remote navigation, accelerated seeking and a custom TV keyboard.
 
-**Watch while downloading is experimental, enabled by default.** Verified-piece backend tests pass, but Android partial-file startup failed an emulator check. This release does not promise reliable progressive playback. FDM/unknown downloaders without trustworthy availability information are blocked until complete. See [download support](docs/PROGRESSIVE.md).
+**Watch while downloading is experimental and enabled by default.** Trustworthy
+verified-piece information is required; unknown/FDM incomplete files are blocked
+until safe. Native Android partial-file startup remains unresolved.
+[Supported scenarios and limitations](docs/PROGRESSIVE.md).
 
-## Run the server
+## Personal Media
 
-Requires **Python 3.10+** (tested with 3.12). No third-party Python packages are required. Install FFmpeg separately and put `ffmpeg`/`ffprobe` on PATH for generated thumbnails and media probing. Without FFmpeg, supplied artwork still works.
+Choose **Personal Media** on the website, desktop viewer or Android TV. Sign in
+with the same PIN profile on each device. Use **Upload** or **Upload files** to
+send photos or clips to the computer running LocalCinema Server. There is a
+20 GB limit per file. The server keeps the original in the configured profiles
+and artwork folder under `.media_server_data/personal-media`.
 
-1. Extract the server ZIP into its own folder, or clone this repository and open `server/`.
-2. Copy `.env.example` to `.env` and optionally set `MEDIA_DIR` to your existing media folder. Otherwise the server scans its own folder recursively.
-3. Add your own TMDB API key/token if wanted; keep `.env` private.
-4. On Windows, double-click `start.bat`. Alternatively:
+Upload accepts original file formats. Playback and photo previews depend on the
+browser or TV's decoders. Use **Save original** on the website when a device
+cannot open a file. If an Android TV has no file picker, upload from a phone or
+computer and choose **Refresh** on the TV.
 
-```sh
-cd server
-python server.py --media /path/to/media
-```
+## Python server alternative
 
-Open `http://localhost:8000` on the computer, or the **LAN URL printed by the server** on another device. Create the first profile and PIN through the website. Keep the computer awake and the server running.
-
-Profiles, metadata, server identity and cached artwork live in `.media_server_data/`. Back up this folder and `.env` before moving/upgrading. `LOCALCINEMA_HOME` can retain an existing data/config directory when source code is stored elsewhere. Keep `MEDIA_DIR` stable to preserve relative-path media identifiers.
-
-Use a trusted home network. HTTP is not encrypted; profile PINs are household separation, not internet-grade access control. Do not port-forward this server. Firewall/private-network access and router settings are user-managed.
-
-## Android TV
-
-Transfer the APK by USB or another trusted method and install it using the device's existing package installer. Open LocalCinema, let it discover the PC, or enter the server URL manually. Choose a profile and enter its PIN.
-
-- Android 5.0/API 21 is the primary test target; minimum declared SDK is 14, target SDK 28.
-- API 14/19/23 have not all received runtime testing. Vendor firmware and codecs differ.
-- No ABI-specific libraries: the APK uses the device's framework decoder.
-- Standard and TV launchers are supported; touchscreen/Leanback are not required.
-- The application is a landscape TV interface, not a phone-optimized Android UI. Use the responsive website on phones.
-
-D-pad/OK navigates, Back exits the current screen, and media keys control playback. Left/Right on the timeline starts at one second and accelerates while held; the dedicated skip buttons remain ten seconds. Native old-Android seeking is keyframe-based and may not be frame-exact.
-
-See [Android build and usage](android/README.md), [verification](docs/VERIFICATION.md) and [release notes](CHANGELOG.md).
-
-## Troubleshooting
-
-- **Cannot connect:** check the PC server, shared network and printed LAN address. Guest Wi-Fi may isolate clients. Discovery uses UDP 8001; playback normally uses TCP 8000. Manual entry remains available.
-- **PC IP changes:** reserve the PC's address through your router's DHCP reservation feature. A local hostname is another option if your router resolves it. Binding `0.0.0.0` does not assign a permanent IP.
-- **Missing thumbnails:** install FFmpeg, rescan and allow the bounded background thumbnail jobs to finish. Existing poster metadata is optional.
-- **Unsupported file:** try MP4 with H.264 video/AAC audio. Server optimization cannot add a missing hardware codec. MP4 metadata placement also affects native HTTP startup.
-- **Update rejected:** Android updates require the same package/signing key. Do not uninstall a working app merely to bypass a signing mismatch without backing up any needed local settings.
-
-## Development
+Requires Python 3.10+; no third-party Python packages. Extract the server ZIP,
+copy `.env.example` to `.env` if needed, then run `start.bat` on Windows or:
 
 ```sh
-cd server
-python -m unittest discover -s tests -v
+python3 server.py --media /path/to/media
 ```
 
-Some tests require FFmpeg. Android instrumentation runs only against an isolated synthetic QA server and an explicitly selected emulator. See [testing](docs/VERIFICATION.md).
+FFmpeg is optional for generated thumbnails. MP4 H.264/AAC is a practical playback
+baseline; unsupported codecs are not silently transcoded. Use a trusted home
+network without port forwarding. Reserve the PC's IP through your router for
+stable bookmarks; firewall/router settings remain user-managed.
 
-```text
-server/    Python backend, website, local player assets and tests
-android/   Native Java application, build scripts and instrumentation
- docs/     Architecture, compatibility, screenshots and download notes
-```
+## Development and compatibility
 
-Personal media, configuration, profiles, caches, signing keys and unrelated games are excluded. Release binaries are distributed as release assets, not committed to source history.
+[Desktop source/builds](desktop/README.md) · [Android source/builds](android/README.md)
+· [Current audit and verification](docs/AUDIT.md) · [Other verification](docs/VERIFICATION.md)
+· [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-## License and credits
+`server/` contains the backend and website, `desktop/` the Windows/Ubuntu apps,
+`android/` the TV app, and `docs/` supporting documentation. Personal media,
+profiles, credentials and build intermediates are excluded from Git.
 
-Original LocalCinema code is [MIT](LICENSE), copyright 2026 AHCITY. Third-party code and graphics retain their own licenses; see [notices](THIRD_PARTY_NOTICES.md). MIT requires preservation of its copyright/license notice, not exclusive attribution or prevention of forks.
+## License
 
-This product uses the TMDB API but is not endorsed or certified by TMDB. Movie artwork remains subject to its owners' rights. Documentation screenshots use synthetic QA media and test profiles.
+Original code: [MIT](LICENSE), copyright 2026 AHCITY.
+[Third-party notices](THIRD_PARTY_NOTICES.md) remain separate. This product uses
+the TMDB API but is not endorsed or certified by TMDB. Movie artwork belongs to
+its respective rights holders; the TV screenshot is an actual API21 emulator
+capture with cached artwork and synthetic test media.

@@ -13,4 +13,10 @@
         <item name="android:minHeight">3dp</item>
         <item name="android:maxHeight">3dp</item>
     </style>
+    <item name="player_timeline" type="id" />
+    <item name="player_rewind" type="id" />
+    <item name="player_play" type="id" />
+    <item name="player_forward" type="id" />
+    <item name="player_settings" type="id" />
+    <item name="player_back" type="id" />
 </resources>

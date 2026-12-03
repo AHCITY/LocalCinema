@@ -1,5 +1,6 @@
 """HTTP regressions using only isolated temporary data and synthetic media."""
 import http.client
+import io
 import json
 from pathlib import Path
 import tempfile
@@ -7,6 +8,7 @@ import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
+from urllib.parse import quote
 import server
 
 
@@ -99,9 +101,59 @@ class HTTPProfiles(unittest.TestCase):
             results=list(pool.map(lambda i:self.request(path,cookie=cookie,extra={'Range':f'bytes={i*16}-{i*16+15}'}),range(16)))
         for i,(code,headers,raw) in enumerate(results):
             self.assertEqual(code,206);self.assertEqual(raw,bytes(range(i*16,i*16+16)))
+        # Opt-in copies share the same protected range delivery and logical history ID.
+        self.assertEqual(self.request('/api/compatibility/'+self.media_id)[0],401)
+        item=self.http.library.get(self.media_id)
+        folder=server.DATA_DIR/'compatible';folder.mkdir()
+        payload=b'compatible-fixture'*32
+        (folder/(self.media_id+'.mp4')).write_bytes(payload)
+        (folder/(self.media_id+'.json')).write_text(json.dumps({'signature':server.file_signature(item),'bytes':len(payload)}))
+        self.assertTrue(self.request('/api/compatibility/'+self.media_id,cookie=cookie)[2]['ready'])
+        code,headers,raw=self.request(path+'?compatible=1',cookie=cookie,extra={'Range':'bytes=3-17'})
+        self.assertEqual(code,206);self.assertEqual(raw,payload[3:18]);self.assertEqual(headers['Content-Type'],'video/mp4')
+        self.assertEqual(self.request(path+'?compatible=1',cookie=cookie,extra={'Range':'bytes=99999-'})[0],416)
         self.assertEqual(self.request(path,method='HEAD')[0],401)
         self.request('/api/preferences',{'progressItem':{'id':self.media_id,'seconds':0}},cookie,owner)
         self.assertEqual(self.request('/api/preferences',cookie=cookie,owner=owner)[2]['progress'],{})
+
+        name = 'Family clip ñ.mp4'
+        route = '/api/personal?name=' + quote(name)
+        payload = bytes(range(256)) * 2048
+
+        def upload(active_cookie, profile_id, data=payload, url=route):
+            conn = http.client.HTTPConnection('127.0.0.1', self.http.server_port, timeout=5)
+            headers = {'X-Profile-ID': profile_id, 'Content-Type': 'video/mp4'}
+            if active_cookie:
+                headers['Cookie'] = active_cookie
+            conn.request('POST', url, data, headers)
+            response = conn.getresponse()
+            value = json.loads(response.read())
+            conn.close()
+            return response.status, value
+
+        self.assertEqual(upload(None, owner)[0], 401)
+        self.assertEqual(upload(users[1][1], owner)[0], 409)
+        self.assertEqual(upload(cookie, owner, b'')[0], 400)
+        with self.assertRaisesRegex(server.personal_media.UploadError, 'ended early'):
+            server.personal_media.receive(server.DATA_DIR, owner, io.BytesIO(b'short'), 300, name, 'video/mp4')
+        self.assertEqual(self.request('/api/personal', cookie=cookie)[2]['items'], [])
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            copies = list(pool.map(lambda _: upload(cookie, owner), range(2)))
+        self.assertEqual([code for code, _ in copies], [201, 201])
+        first, second = [entry for _, entry in copies]
+        self.assertNotEqual(first['id'], second['id'])
+        self.assertEqual(first['name'], name)
+        path = '/personal-file/' + first['id']
+        self.assertEqual(self.request(path, cookie=users[1][1])[0], 404)
+        code, headers, content = self.request(path, cookie=cookie, extra={'Range': 'bytes=10-19'})
+        self.assertEqual((code, headers['Content-Type'], content), (206, 'video/mp4', payload[10:20]))
+        code, headers, content = self.request(path+'?download=1', cookie=cookie)
+        self.assertEqual((code, content), (200, payload))
+        self.assertIn(quote(name), headers['Content-Disposition'])
+        _, vector = upload(cookie, owner, b'<svg>fixture</svg>', '/api/personal?name=vector.svg')
+        self.assertFalse(vector['preview'])
+        self.assertEqual(self.request('/personal-file/'+vector['id'], cookie=cookie)[1]['Content-Type'], 'application/octet-stream')
+        self.assertEqual(len(self.request('/api/library', cookie=cookie)[2]['videos']), 1)
 
 
 if __name__=='__main__': unittest.main()

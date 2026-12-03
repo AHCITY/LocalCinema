@@ -1,0 +1,94 @@
+"""Viewer-only entry point. No server code, admin API, or process manager imports."""
+import json
+import os
+from pathlib import Path
+import sys
+import threading
+import webview
+from connection import VERSION, user_home, atomic_json, discover, verify_server
+from native import attach_fullscreen
+
+
+def desktop():
+    root = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
+    home = user_home()
+    home.mkdir(parents=True, exist_ok=True)
+    config_path = home / 'client.json'
+    config = {'lastServer': None}
+    try:
+        saved = json.loads(config_path.read_text(encoding='utf-8'))
+        last = saved.get('lastServer') if isinstance(saved, dict) else None
+        if isinstance(last, dict) and isinstance(last.get('url'), str) and isinstance(last.get('id'), str):
+            config['lastServer'] = last
+    except (OSError, ValueError):
+        pass
+    closed = threading.Event()
+    class Api:
+        def __init__(self):
+            self.home_url = None
+            self.ready = threading.Event()
+            self.lock = threading.Lock()
+        def request(self, action, value=None):
+            self.ready.wait(5)
+            if action == 'home':
+                return {'ok': True, 'url': self.home_url+'#choose'}
+            if not self.home_url or window.get_current_url().split('#')[0] != self.home_url:
+                raise PermissionError('Only the connection screen can manage this connection.')
+            with self.lock:
+                try:
+                    if action == 'state':
+                        return {'ok': True, 'version': VERSION, **config}
+                    if action == 'discover':
+                        return {'ok': True, 'servers': discover(config['lastServer'])}
+                    if action == 'connect':
+                        found = verify_server(value['url'], value.get('id'))
+                        atomic_json(config_path, {'lastServer': found})
+                        config['lastServer'] = found
+                        return {'ok': True, 'url': found['url']}
+                    raise ValueError('This application only connects to a media server.')
+                except (OSError, ValueError, KeyError, TypeError):
+                    return {'ok': False, 'error': 'Could not connect. Check the address and keep LocalCinema Server running on the same network.'}
+    api = Api()
+    window = webview.create_window('LocalCinema', str(root / 'ui/client.html'), js_api=api,
+        width=1280, height=800, min_size=(800,560), background_color='#101010')
+    attach_fullscreen(window)
+    def loaded():
+        url = window.get_current_url().split('#')[0]
+        if api.home_url is None:
+            api.home_url = url
+            api.ready.set()
+        if url != api.home_url:
+            # A connection action only: no administrator methods exist in this client.
+            window.run_js("""if(!window.__lcConnectionKey){window.__lcConnectionKey=true;const style=document.createElement('style');style.textContent='#refresh,.card .more{display:none!important}';document.head.appendChild(style);addEventListener('keydown',e=>{if(e.ctrlKey&&e.shiftKey&&e.code==='KeyS'){e.preventDefault();window.pywebview.api.request('home').then(r=>location.assign(r.url));}});const header=document.querySelector('.top-actions')||document.querySelector('body>header');if(header){const b=document.createElement('button');b.type='button';b.textContent='Change server';b.title='Change server (Ctrl+Shift+S)';b.className='desktop-connection icon-button';b.onclick=()=>window.pywebview.api.request('home').then(r=>location.assign(r.url));header.appendChild(b);}}""")
+    window.events.loaded += loaded
+    window.events.closed += lambda: closed.set()
+    def monitor():
+        failures = 0
+        while not closed.wait(12):
+            last = config.get('lastServer')
+            if not last or not api.home_url or window.get_current_url().split('#')[0] == api.home_url:
+                continue
+            try:
+                verify_server(last['url'], last.get('id'))
+                failures = 0
+            except (OSError, ValueError):
+                failures += 1
+                if failures >= 3:
+                    window.load_url(api.home_url)
+                    failures = 0
+    # Persistent server cookies use the server's origin; setup itself needs no fixed port.
+    webview.settings['DEFAULT_HTTP_PORT'] = 0
+    webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = True
+    webview.settings['ALLOW_DOWNLOADS'] = True
+    webview.start(monitor, gui='edgechromium' if os.name=='nt' else 'gtk', private_mode=False,
+                  storage_path=str(home / 'ClientWebView'))
+
+
+if __name__ == '__main__':
+    import multiprocessing
+    multiprocessing.freeze_support()
+    try:
+        desktop()
+    except Exception:
+        from errors import show_startup_error
+        show_startup_error()

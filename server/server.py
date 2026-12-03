@@ -26,6 +26,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer as BaseThrea
 from pathlib import Path
 from lan_discovery import DiscoveryResponder, health as discovery_health
 from downloads import Downloads, logical_name
+from compatibility import compatible_file
+import personal_media
 
 APP_DIR = Path(__file__).resolve().parent
 HOME_DIR = Path(os.environ.get('LOCALCINEMA_HOME', str(APP_DIR))).resolve()
@@ -171,9 +173,13 @@ def likely_movie(filename):
     return not any(marker in lowered for marker in markers)
 
 
+TMDB_SETTINGS_LOCK = threading.RLock()
+
+
 def tmdb_request(path, params=None):
-    token = os.environ.get("TMDB_READ_ACCESS_TOKEN", "").strip()
-    api_key = os.environ.get("TMDB_API_KEY", "").strip()
+    with TMDB_SETTINGS_LOCK:
+        token = os.environ.get("TMDB_READ_ACCESS_TOKEN", "").strip()
+        api_key = os.environ.get("TMDB_API_KEY", "").strip()
     if not token and not api_key:
         raise RuntimeError("TMDB is not configured. Add TMDB_API_KEY or TMDB_READ_ACCESS_TOKEN to the .env file, then restart LocalCinema.")
     query = dict(params or {})
@@ -239,7 +245,7 @@ class Library:
 
     def queue_thumbnail(self, item):
         """One bounded worker; never decode during an HTTP image request or scrolling."""
-        if not self.ffmpeg or preview_file(item) or not item.get('download',{}).get('complete',True):
+        if not self.ffmpeg or preview_file(item, self.root) or not item.get('download',{}).get('complete',True):
             return False
         key, signature = item["id"], file_signature(item)
         with self.lock:
@@ -310,7 +316,7 @@ class Library:
                     thumbnail_version = stat.st_mtime_ns
                 item["thumbnailVersion"] = thumbnail_version
                 item["thumbnailPending"] = self.queue_thumbnail(item)
-                item["hasPreview"] = bool(preview_file(item))
+                item["hasPreview"] = bool(preview_file(item, self.root))
                 backdrop = backdrop_file(item)
                 item["hasBackdrop"] = bool(backdrop)
                 try:
@@ -321,6 +327,27 @@ class Library:
         with self.lock:
             self.items = found
             return list(found.values())
+
+    def refresh_artwork(self) -> list[dict]:
+        """Publish completed thumbnail jobs from the current catalog without walking the media root."""
+        with self.lock:
+            for key, item in self.items.items():
+                if not item.get('thumbnailPending'):
+                    continue
+                job = self.thumbnail_jobs.get(key)
+                if job is None or not job[1].done():
+                    continue
+                preview = preview_file(item, self.root)
+                artwork = artwork_file(self.root, item)
+                updated = {**item, 'thumbnailPending': False,
+                           'hasPreview': bool(preview), 'hasArtwork': bool(artwork)}
+                if artwork:
+                    try:
+                        updated['thumbnailVersion'] = artwork.stat().st_mtime_ns
+                    except OSError:
+                        pass
+                self.items[key] = updated
+            return list(self.items.values())
 
     def get(self, key: str) -> dict | None:
         with self.lock:
@@ -337,6 +364,20 @@ class Library:
             return None
 
 
+def manual_artwork(root, item, folder):
+    """Optional library artwork mirrors the video's relative path, inside root."""
+    for ext in IMAGE_TYPES:
+        path = root / folder / Path(item['path']).with_suffix(ext)
+        try:
+            resolved = path.resolve(strict=True)
+            resolved.relative_to(root.resolve())
+            if resolved.is_file():
+                return resolved
+        except (OSError, ValueError):
+            pass
+    return None
+
+
 def artwork_file(root: Path, item: dict) -> Path | None:
     key = item["id"]
     for folder in (CUSTOM_POSTER_DIR,):
@@ -344,6 +385,9 @@ def artwork_file(root: Path, item: dict) -> Path | None:
             path = folder / (key + ext)
             if path.is_file():
                 return path
+    manual = manual_artwork(root, item, 'Posters')
+    if manual:
+        return manual
     if item.get("movie"):
         for ext in IMAGE_TYPES:
             path = TMDB_ART_DIR / (key + ext)
@@ -360,6 +404,9 @@ def artwork_file(root: Path, item: dict) -> Path | None:
                 return path
     except (OSError, ValueError):
         pass
+    manual = manual_artwork(root, item, 'Thumbnails')
+    if manual:
+        return manual
     for ext in IMAGE_TYPES:
         path = THUMB_DIR / (key + ext)
         if path.is_file():
@@ -383,8 +430,12 @@ def backdrop_file(item: dict) -> Path | None:
     return None
 
 
-def preview_file(item):
+def preview_file(item, root=None):
     """Landscape shelves use a backdrop or video frame, never a movie poster."""
+    if root is not None:
+        manual = manual_artwork(root, item, 'Thumbnails')
+        if manual:
+            return manual
     backdrop = backdrop_file(item)
     if backdrop:
         return backdrop
@@ -513,9 +564,9 @@ class Handler(BaseHTTPRequestHandler):
             avatar = Path(path.rsplit("/", 1)[-1]).stem
             if avatar in PROFILE_AVATARS and path.endswith(".svg"):
                 return self.serve_file(APP_DIR / "avatars" / f"{avatar}.svg", "image/svg+xml", cache_ttl=86400)
-        if path == "/legacy.html":
-            return self.serve_static("legacy.html", "text/html; charset=utf-8")
-        if path in ("/app.css", "/app.js", "/player.css", "/bootstrap.js", "/legacy.js"):
+        if path in ("/legacy.html", "/personal.html"):
+            return self.serve_static(path[1:], "text/html; charset=utf-8")
+        if path in ("/app.css", "/app.js", "/player.css", "/bootstrap.js", "/legacy.js", "/personal.css", "/personal.js"):
             return self.serve_static(path[1:], "text/css; charset=utf-8" if path.endswith("css") else "text/javascript; charset=utf-8")
         if path.startswith("/vendor/"):
             vendor_root = (APP_DIR / "vendor").resolve()
@@ -531,9 +582,23 @@ class Handler(BaseHTTPRequestHandler):
         profile = self.session_profile()
         if not profile:
             return self.send_json({"error": "Choose a profile to continue."}, 401)
+        if path == '/api/personal':
+            return self.send_json({'profileId': profile['id'], 'profileName': profile['name'],
+                                   'limit': personal_media.MAX_BYTES,
+                                   'items': personal_media.catalog(DATA_DIR, profile['id'])})
+        if path.startswith('/personal-file/'):
+            item = personal_media.original(DATA_DIR, profile['id'], path.removeprefix('/personal-file/'))
+            if not item:
+                return self.empty_not_found()
+            entry, source = item
+            download = not entry['preview'] or parsed.query == 'download=1'
+            return self.serve_file(source, 'application/octet-stream' if download else entry['mime'],
+                                   ranges=True, download_name=entry['name'] if download else None)
         if path == "/api/library":
             try:
-                return self.send_json({"videos": self.library.scan()})
+                artwork_only = parsed.query == 'artwork=1'
+                videos = self.library.refresh_artwork() if artwork_only else self.library.scan()
+                return self.send_json({"videos": videos})
             except OSError:
                 return self.send_json({"error": "The configured media folder is unavailable."}, 500)
         if path.startswith('/api/download/'):
@@ -563,7 +628,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.empty_not_found()
         if path.startswith("/api/preview/"):
             item = self.library.get(path.rsplit("/", 1)[-1])
-            preview = preview_file(item) if item else None
+            preview = preview_file(item, self.library.root) if item else None
             if preview:
                 return self.serve_file(preview, IMAGE_TYPES.get(preview.suffix.lower(), "image/jpeg"), cache_ttl=3600)
             return self.empty_not_found()
@@ -595,6 +660,9 @@ class Handler(BaseHTTPRequestHandler):
                     except (OSError, ValueError):
                         break
             return self.send_error(404)
+        if path.startswith('/api/compatibility/'):
+            item=self.library.get(path.rsplit('/',1)[-1])
+            return self.send_json({'ready':bool(item and compatible_file(DATA_DIR,item))})
         if path.startswith("/media/"):
             item = self.library.get(path.rsplit("/", 1)[-1])
             if not item:
@@ -602,6 +670,10 @@ class Handler(BaseHTTPRequestHandler):
                 item = self.library.get(path.rsplit("/", 1)[-1])
             if not item:
                 return self.send_error(404)
+            if urllib.parse.parse_qs(parsed.query).get('compatible') == ['1']:
+                copy=compatible_file(DATA_DIR,item)
+                if not copy:return self.send_json({'error':'No compatible copy is ready for this video.'},404)
+                return self.serve_file(copy,'video/mp4',ranges=True)
             if self.library.downloads.get(item['absolute']) is not None:
                 return self.serve_download(item)
             return self.serve_file(item["absolute"], mimetypes.guess_type(item["filename"])[0] or "application/octet-stream", ranges=True)
@@ -618,7 +690,10 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_error(404)
 
     def do_POST(self):
-        path = urllib.parse.urlsplit(self.path).path
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        if path == '/api/personal':
+            return self.upload_personal(parsed.query)
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except (TypeError, ValueError):
@@ -878,7 +953,25 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
         finally:manager.slots.release()
 
-    def serve_file(self, path: Path, mime: str, ranges=False, cache_ttl=0):
+    def upload_personal(self, query):
+        self.close_connection = True
+        profile = self.session_profile()
+        if not profile:
+            return self.send_json({'error': 'Sign in to upload to Personal Media.'}, 401)
+        if self.headers.get('X-Profile-ID') != profile['id']:
+            return self.send_json({'error': 'Your profile changed. Open Personal Media again.'}, 409)
+        raw_length = self.headers.get('Content-Length', '')
+        length = int(raw_length) if re.fullmatch(r'[0-9]{1,16}', raw_length) else None
+        filename = urllib.parse.parse_qs(query).get('name', [''])[0]
+        self.connection.settimeout(60)
+        try:
+            item = personal_media.receive(DATA_DIR, profile['id'], self.rfile, length, filename,
+                                          self.headers.get('Content-Type', ''))
+            return self.send_json(item, 201)
+        except personal_media.UploadError as error:
+            return self.send_json({'error': str(error)}, error.status)
+
+    def serve_file(self, path: Path, mime: str, ranges=False, cache_ttl=0, download_name=None):
         headers_sent = False
         try:
             # Open before sending success headers; stat and stream the same file handle.
@@ -920,6 +1013,9 @@ class Handler(BaseHTTPRequestHandler):
                 if status == 206:
                     self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
                 self.send_header("X-Content-Type-Options", "nosniff")
+                if download_name is not None:
+                    name = urllib.parse.quote(download_name, safe='')
+                    self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + name)
                 self.send_header("Cache-Control", f"private, max-age={cache_ttl}" if cache_ttl else "no-store")
                 self.end_headers()
                 headers_sent = True
@@ -1007,7 +1103,7 @@ def startup_banner(host, port, root):
     print(f"  Media     {root}\n  Ctrl+C to stop.\n", flush=True)
 
 
-def main():
+def main(stop_event=None):
     parser = argparse.ArgumentParser(description="Local network media library")
     parser.add_argument("--media", default=os.environ.get("MEDIA_DIR", str(HOME_DIR)), help="Media directory (default: application folder)")
     parser.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"), help="Bind address")
@@ -1018,7 +1114,8 @@ def main():
     root = Path(args.media).expanduser().resolve()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     library = Library(root)
-    library.scan()
+    if not root.is_dir():
+        raise FileNotFoundError(f'Media folder does not exist: {root}')
     try:
         profile_data = normalize_profile_store(json.loads(PROFILES_FILE.read_text(encoding="utf-8"))) if PROFILES_FILE.is_file() else {"profiles": []}
     except (OSError, ValueError, TypeError, AttributeError) as exc:
@@ -1065,7 +1162,13 @@ def main():
             discovery.start()
         except OSError:
             print("Automatic TV discovery is unavailable; saved/manual server addresses still work.", flush=True)
-    startup_banner(args.host, args.port, root)
+    threading.Thread(target=startup_banner, args=(args.host, args.port, root),
+                     name='startup-banner', daemon=True).start()
+    if stop_event is not None:
+        def desktop_shutdown():
+            stop_event.wait()
+            server.shutdown()
+        threading.Thread(target=desktop_shutdown, name="desktop-shutdown", daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

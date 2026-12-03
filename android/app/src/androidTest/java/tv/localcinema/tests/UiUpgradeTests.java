@@ -4,6 +4,7 @@ import android.app.*;import android.content.*;import android.os.*;import android
 /** Focused checks for the screenshot-driven TV UI changes, on the isolated emulator only. */
 public final class UiUpgradeTests extends Instrumentation {
   private StringBuilder log=new StringBuilder();private int checks;
+  private Bundle arguments;
   private void check(boolean okay,String text){if(!okay)throw new AssertionError(text);checks++;log.append("PASS ").append(text).append('\n');}
   private Object field(Object target,String name)throws Exception{Field f=target.getClass().getDeclaredField(name);f.setAccessible(true);return f.get(target);}
   private AccessibilityNodeInfo node(String text){AccessibilityNodeInfo root=getUiAutomation().getRootInActiveWindow();if(root==null)return null;for(AccessibilityNodeInfo n:root.findAccessibilityNodeInfosByText(text))if(n.getText()!=null&&text.equals(n.getText().toString()))return n;return null;}
@@ -11,9 +12,16 @@ public final class UiUpgradeTests extends Instrumentation {
   private void click(String text)throws Exception{await(text);AccessibilityNodeInfo n=node(text);while(n!=null&&!n.isClickable())n=n.getParent();if(n==null||!n.performAction(AccessibilityNodeInfo.ACTION_CLICK))throw new AssertionError("Cannot click "+text);waitForIdleSync();}
   private void capture(String name)throws Exception{android.graphics.Bitmap bitmap=getUiAutomation().takeScreenshot();if(bitmap==null)throw new AssertionError("Screenshot unavailable");FileOutputStream out=new FileOutputStream(new File(getTargetContext().getFilesDir(),name+".png"));try{bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}finally{out.close();bitmap.recycle();}}
   private ArtView hero(View view){if(view instanceof ArtView&&view.getWidth()>400&&view.getHeight()>260)return (ArtView)view;if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int i=0;i<g.getChildCount();i++){ArtView a=hero(g.getChildAt(i));if(a!=null)return a;}}return null;}
-  @Override public void onCreate(Bundle args){start();}
+  @Override public void onCreate(Bundle args){arguments=args;start();}
   @Override public void onStart(){Bundle output=new Bundle();try{
     final CinemaApp app=(CinemaApp)getTargetContext().getApplicationContext();
+    String server=arguments.getString("server");
+    if(server!=null){
+      if(!server.startsWith("http://10.0.2.2:"))throw new IllegalArgumentException("Expected the emulator's local QA endpoint");
+      final Discovery.Server verified=Discovery.verify(server);
+      if(!verified.id.equals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))throw new IllegalArgumentException("Expected the isolated QA identity");
+      runOnMainSync(new Runnable(){public void run(){app.forget();app.connect(verified);}});
+    }
     if(!app.store.getString("lastUrl","").startsWith("http://10.0.2.2:")||!app.store.getString("lastServer","").equals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))throw new IllegalStateException("Isolated QA state required");
 
     final Activity main=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -30,14 +38,35 @@ public final class UiUpgradeTests extends Instrumentation {
     await("Who's watching?");check(app.session==null,"launcher reopening clears the unlocked profile");
     LoginHelper.unlock(this);Thread.sleep(1500);
 
-    ArtView art=hero(main.getWindow().getDecorView());check(art!=null&&art.getScaleType()==ImageView.ScaleType.CENTER_CROP&&Math.abs(art.getWidth()/(double)art.getHeight()-16.0/9)<.02,"full-width feature uses a matching 16:9 frame");capture("ui-home");
+    ArtView art=hero(main.getWindow().getDecorView());
+    check(art!=null&&art.getScaleType()==ImageView.ScaleType.CENTER_CROP&&art.getHeight()<main.getWindow().getDecorView().getHeight()*.66,"featured art leaves space for the library shelf");capture("ui-home");
     click("Settings");await("Refresh library");check(node("Home")==null,"settings menu has a descriptive title");capture("ui-settings");sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
     click("More info");await("Movie details");capture("ui-details");check(node("Options")!=null,"movie management remains connected");
     final Movie movie=(Movie)field(main,"selected");ActivityMonitor monitor=addMonitor(PlayerActivity.class.getName(),null,false);
     runOnMainSync(new Runnable(){public void run(){main.startActivity(new Intent(main,PlayerActivity.class).putExtra("id",movie.id));}});
     final PlayerActivity player=(PlayerActivity)waitForMonitorWithTimeout(monitor,15000);check(player!=null,"restyled player opens");
     end=System.currentTimeMillis()+25000;while(!(Boolean)field(player,"ready")&&System.currentTimeMillis()<end)Thread.sleep(100);check((Boolean)field(player,"ready"),"native engine prepares with new controls");Thread.sleep(1200);
-    check(field(player,"play") instanceof PlayerButton&&field(player,"gear") instanceof PlayerButton,"lightweight vector playback controls installed");check(field(player,"seek") instanceof CinemaSeekBar,"timeline uses circular drawing with one shared centerline");capture("ui-player");
+    check(field(player,"play") instanceof PlayerButton&&field(player,"gear") instanceof PlayerButton,"lightweight vector playback controls installed");check(field(player,"seek") instanceof CinemaSeekBar,"timeline uses circular drawing with one shared centerline");
+    View timeline=(View)field(player,"seek");
+    View controls=(View)field(player,"controls");
+    if(controls.getVisibility()!=View.VISIBLE)sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);waitForIdleSync();
+    check(timeline.hasFocus(),"D-pad Up moves from Play to the timeline");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);waitForIdleSync();
+    check(((View)field(player,"play")).hasFocus(),"D-pad Down returns to Play");
+    long pictureEnd=System.currentTimeMillis()+15000;
+    while((Integer)field(player,"position")<1000&&System.currentTimeMillis()<pictureEnd)Thread.sleep(100);
+    long hideEnd=System.currentTimeMillis()+10000;
+    while(controls.getVisibility()==View.VISIBLE&&System.currentTimeMillis()<hideEnd)Thread.sleep(100);
+    check(controls.getVisibility()!=View.VISIBLE,"playing controls autohide");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);waitForIdleSync();
+    check(controls.getVisibility()==View.VISIBLE&&(Boolean)field(player,"playing"),"Up reveals controls without pausing");
+    hideEnd=System.currentTimeMillis()+10000;
+    while(controls.getVisibility()==View.VISIBLE&&System.currentTimeMillis()<hideEnd)Thread.sleep(100);
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);Thread.sleep(600);
+    check(!(Boolean)field(player,"playing"),"Center on hidden controls pauses exactly once");
+    check("Play".contentEquals(((PlayerButton)field(player,"play")).getText()),"pause updates the focused action label promptly");
+    check(controls.getVisibility()==View.VISIBLE,"paused controls stay visible");capture("ui-player");
     sendKeyDownUpSync(KeyEvent.KEYCODE_MEDIA_PAUSE);Thread.sleep(500);check(!(Boolean)field(player,"playing"),"restyled controls preserve remote pause");
     runOnMainSync(new Runnable(){public void run(){player.finish();}});end=System.currentTimeMillis()+8000;while(field(player,"media")!=null&&System.currentTimeMillis()<end)Thread.sleep(100);check(field(player,"media")==null,"restyled player releases decoder");
     runOnMainSync(new Runnable(){public void run(){main.finish();}});

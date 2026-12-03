@@ -67,14 +67,8 @@ public final class Api {
 
   public static Result request(Session s, String path, byte[] body, String type)
       throws IOException {
-    HttpURLConnection c = (HttpURLConnection) new URL(s.base + path).openConnection();
-    c.setConnectTimeout(4000);
-    c.setReadTimeout(12000);
-    c.setInstanceFollowRedirects(false);
+    HttpURLConnection c = open(s, path);
     c.setRequestProperty("Accept", "application/json");
-    c.setRequestProperty("User-Agent", "LocalCinema-TV/1.0");
-    if (!s.cookie.isEmpty()) c.setRequestProperty("Cookie", s.cookie);
-    if (!s.profileId.isEmpty()) c.setRequestProperty("X-Profile-ID", s.profileId);
     try {
       if (body != null) {
         c.setRequestMethod("POST");
@@ -88,6 +82,24 @@ public final class Api {
           out.close();
         }
       }
+      return response(c);
+    } finally {
+      c.disconnect();
+    }
+  }
+
+  static HttpURLConnection open(Session s, String path) throws IOException {
+    HttpURLConnection c = (HttpURLConnection) new URL(s.base + path).openConnection();
+    c.setConnectTimeout(4000);
+    c.setReadTimeout(12000);
+    c.setInstanceFollowRedirects(false);
+    c.setRequestProperty("User-Agent", "LocalCinema-TV/1.0");
+    if (!s.cookie.isEmpty()) c.setRequestProperty("Cookie", s.cookie);
+    if (!s.profileId.isEmpty()) c.setRequestProperty("X-Profile-ID", s.profileId);
+    return c;
+  }
+
+  static Result response(HttpURLConnection c) throws IOException {
       int status = c.getResponseCode();
       InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
       String raw = in == null ? "{}" : new String(read(in, 16 * 1024 * 1024), "UTF-8");
@@ -108,9 +120,6 @@ public final class Api {
       String cookie = c.getHeaderField("Set-Cookie");
       if (cookie != null) cookie = cookie.split(";", 2)[0];
       return new Result(json, cookie);
-    } finally {
-      c.disconnect();
-    }
   }
 
   public static byte[] read(InputStream in, int max) throws IOException {

@@ -16,6 +16,8 @@ public final class CinemaApp extends Application {
   public SharedPreferences store;
   public volatile JSONObject preferences = new JSONObject();
   public final List<Movie> movies = new ArrayList<Movie>();
+  private final Map<String, Movie> moviesById = new HashMap<String, Movie>();
+  int catalogVersion;
   public String serverUrl = "", serverId = "";
 
   @Override
@@ -28,7 +30,7 @@ public final class CinemaApp extends Application {
   public void connect(Discovery.Server server) {
     epoch++;
     session = null;
-    movies.clear();
+    setCatalog(null);
     preferences = new JSONObject();
     serverUrl = server.url;
     serverId = server.id;
@@ -51,7 +53,7 @@ public final class CinemaApp extends Application {
     epoch++;
     session = value;
     preferences = new JSONObject();
-    movies.clear();
+    setCatalog(null);
     store
         .edit()
         .putString("sessionServer", value.serverId)
@@ -65,7 +67,7 @@ public final class CinemaApp extends Application {
     epoch++;
     session = null;
     preferences = new JSONObject();
-    movies.clear();
+    setCatalog(null);
     store.edit().remove("cookie").remove("profile").remove("name").remove("sessionServer").apply();
     images.cancel();
   }
@@ -78,8 +80,21 @@ public final class CinemaApp extends Application {
   }
 
   public Movie movie(String id) {
-    for (Movie m : movies) if (m.id.equals(id)) return m;
-    return null;
+    return moviesById.get(id);
+  }
+
+  void setCatalog(JSONArray rows) {
+    movies.clear();
+    moviesById.clear();
+    catalogVersion++;
+    if (rows == null) return;
+    for (int index = 0; index < rows.length(); index++) {
+      JSONObject row = rows.optJSONObject(index);
+      if (row == null || !row.optString("id").matches("[a-f0-9]{64}")) continue;
+      Movie movie = new Movie(row);
+      movies.add(movie);
+      moviesById.put(movie.id, movie);
+    }
   }
 
   public double progress(String id) {

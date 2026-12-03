@@ -1,5 +1,5 @@
 # Organization
 
-Source lives in server/, android/ and docs/. Personal media, profiles, configuration, caches and signing keys stay outside Git. LOCALCINEMA_HOME can preserve an existing data/config directory while source moves; MEDIA_DIR preserves the original media root and identifiers.
+Development source lives in `Projects/LocalCinema`. Inside the repository, `server/` contains the backend and website, `android/` contains the TV app, `desktop/` contains the desktop apps and `docs/` holds project documentation. The platform `build/` and `dist/` folders contain build intermediates and outputs.
 
-The existing PC workspace uses a root launcher to the organized source. Previous source is retained in a local hidden backup. Games/review captures are outside this repository. Release ZIPs are standalone and do not depend on this workstation layout.
+Use the workspace's `LocalCinema Setup` folder for installable builds, including the standalone web server ZIP. Rollback archives are in `.localcinema-backup`. The workspace root launcher still opens the organized Python source. `LOCALCINEMA_HOME` points to an existing settings and profile directory, and `MEDIA_DIR` points to the media root that determines library IDs. Personal media, profiles, caches and signing keys stay outside Git.

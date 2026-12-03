@@ -8,3 +8,16 @@ LocalCinema's MIT license applies only to original project code.
 - TMDB metadata/artwork is fetched only when configured and remains subject to TMDB and rights-holder terms. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 No FFmpeg, JDK, Android SDK, emulator, signing key or personal movie is redistributed in the source/server package. Documentation captures use synthetic QA material.
+
+## Desktop distribution
+
+- pywebview 6.2.1: Roman Sirokov and contributors, BSD 3-Clause.
+- Python 3.12 runtime: Python Software Foundation license, including its bundled component notices.
+- pythonnet 3.2.1 and clr-loader 0.3.1: MIT; cffi/pycparser: MIT.
+- Bottle 0.13.4 and proxy_tools 0.1.0: MIT; typing_extensions 4.16.0: PSF license.
+- PyInstaller 6.22.3: GPL with its distribution exception for generated applications.
+- Microsoft WebView2 SDK 1.0.3856.49 assemblies/loader arrive through pywebview and retain their BSD/third-party notices under `docs/licenses/WebView2-*`. Microsoft .NET and WebView2 runtime installers are unmodified, signed Microsoft redistributables under Microsoft's terms, not LocalCinema's MIT license.
+- Windows release binaries include dependency license texts in `licenses/`; Ubuntu packages retain their bundled Python dependency notices under `/usr/share/doc/localcinema-common/licenses/`.
+- GTK, WebKitGTK, GStreamer and FFmpeg are installed separately through the OS or their official distribution channels; they are not relicensed or bundled into LocalCinema's source license.
+
+Inno Setup compiles the Windows installer; it is not a runtime dependency. No additional proprietary movie artwork is shipped in desktop installers.

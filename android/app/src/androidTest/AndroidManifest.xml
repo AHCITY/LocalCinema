@@ -6,4 +6,5 @@
     <instrumentation android:name="tv.localcinema.tests.ReloadTests" android:targetPackage="tv.localcinema" android:label="LocalCinema reload tests" />
     <instrumentation android:name="tv.localcinema.tests.UiUpgradeTests" android:targetPackage="tv.localcinema" android:label="LocalCinema UI checks" />
     <instrumentation android:name="tv.localcinema.tests.PartialTests" android:targetPackage="tv.localcinema" android:label="Progressive playback checks" />
+    <instrumentation android:name="tv.localcinema.tests.PersonalTests" android:targetPackage="tv.localcinema" android:label="Personal media checks" />
 </manifest>

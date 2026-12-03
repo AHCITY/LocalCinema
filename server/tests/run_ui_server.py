@@ -10,7 +10,10 @@ import subprocess
 import threading
 import shutil
 
-root = app.APP_DIR / ('.qa/partial' if os.getenv('LC_QA_PARTIAL')=='1' else '.qa')
+default_root = (app.APP_DIR / ('.qa/partial' if os.getenv('LC_QA_PARTIAL') == '1' else '.qa')).resolve()
+root = (default_root / os.getenv('LC_QA_INSTANCE', '')).resolve()
+if not root.is_relative_to(default_root):
+    raise ValueError('QA data must stay inside the fixture directory')
 media = root / 'media'
 media.mkdir(parents=True, exist_ok=True)
 app.DATA_DIR = root / 'data'
@@ -30,6 +33,12 @@ for index, name in enumerate(['QA Amber','QA Blue','QA Coral']):
 # Optional, loopback-only progressive playback fixture. Never enabled by production.
 from downloads import Downloads, Availability
 class QAHandler(app.Handler):
+    failed_player_asset=False
+    def do_GET(self):
+        if os.getenv('LC_QA_FAIL_PLAYER_ONCE')=='1' and self.path.startswith('/vendor/videojs/v10/global.css') and not QAHandler.failed_player_asset:
+            QAHandler.failed_player_asset=True
+            return self.send_error(503,'Synthetic player asset outage')
+        return super().do_GET()
     def do_POST(self):
         if os.getenv('LC_QA_PARTIAL')=='1' and self.path.startswith('/qa/partial?'):
             from urllib.parse import parse_qs,urlsplit

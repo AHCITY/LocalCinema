@@ -20,6 +20,7 @@ public final class MainActivity extends Activity {
   private View browseView, browseFocus;
   private Movie selected;
   private String section = "Home", query = "", order = "Title", genre = "";
+  private String featuredId;
   private int page;
   private LinearLayout continueSlot, recentSlot;
   private ScrollView homeScroll;
@@ -30,10 +31,10 @@ public final class MainActivity extends Activity {
     boolean pending=false;for(Movie m:app.movies)if(m.raw.optBoolean("thumbnailPending"))pending=true;
     if(!pending || artworkChecks++>=8)return;
     final Api.Session owner=app.session;final int epoch=app.epoch;
-    task(new Work(){public Object run() throws Exception{return Api.request(owner,"/api/library",null).json;}},
+    task(new Work(){public Object run() throws Exception{return Api.request(owner,"/api/library?artwork=1",null).json;}},
       new Done(){public void run(Object value) throws Exception {
         if(!app.owns(owner,epoch))return;JSONArray rows=((JSONObject)value).optJSONArray("videos");
-        if(rows!=null){app.movies.clear();for(int i=0;i<rows.length();i++)app.movies.add(new Movie(rows.getJSONObject(i)));}
+        if(rows!=null)app.setCatalog(rows);
         if(root!=null)root.invalidate();scheduleArtwork();
       }});
   }};
@@ -580,14 +581,7 @@ public final class MainActivity extends Activity {
             app.preferences = (JSONObject) values[0];
             if (values[1] != null) {
               artworkChecks=0; scheduleArtwork();
-              app.movies.clear();
-              JSONArray array = ((JSONObject) values[1]).optJSONArray("videos");
-              if (array != null)
-                for (int i = 0; i < array.length(); i++) {
-                  JSONObject item = array.optJSONObject(i);
-                  if (item != null && item.optString("id").matches("[a-f0-9]{64}"))
-                    app.movies.add(new Movie(item));
-                }
+              app.setCatalog(((JSONObject) values[1]).optJSONArray("videos"));
             }
             if (selected != null) {
               Movie item = app.movie(selected.id);
@@ -612,8 +606,9 @@ public final class MainActivity extends Activity {
     TextView brand = Ui.heading(this, "LOCALCINEMA");
     brand.setTextColor(Ui.RED);
     brand.setTextSize(20);
+    Ui.ellipsis(brand, 1);
     bar.addView(brand, new LinearLayout.LayoutParams(0, dp(52), 1));
-    for (final String tab : new String[] {"Home", "Movies", "Series", "Search"})
+    for (final String tab : new String[] {"Home", "Movies", "Series", "Personal Media", "Search"})
       Ui.addButton(
           bar,
           Ui.button(
@@ -621,13 +616,20 @@ public final class MainActivity extends Activity {
               tab,
               new Runnable() {
                 public void run() {
+                  if (tab.equals("Personal Media")) {
+                    startActivity(new Intent(MainActivity.this, PersonalActivity.class));
+                    return;
+                  }
+                  if (tab.equals("Search")) {
+                    search();
+                    return;
+                  }
                   section = tab;
                   page = 0;
                   query = "";
                   genre = "";
                   selected = null;
-                  if (tab.equals("Search")) search();
-                  else browse();
+                  browse();
                 }
               }));
     Ui.addButton(
@@ -651,16 +653,17 @@ public final class MainActivity extends Activity {
 
   private List<Movie> list(String type) {
     ArrayList<Movie> items = new ArrayList<Movie>();
+    String needle = query.toLowerCase(Locale.ROOT);
     for (Movie m : app.movies) {
       if (type.equals("Movies") && m.series()) continue;
       if (type.equals("Series") && !m.series()) continue;
       if (type.equals("Continue watching") && app.progress(m.id) <= 0) continue;
       if (type.equals("Recently watched") && !Api.obj(app.preferences, "recent").has(m.id))
         continue;
-      if (!query.isEmpty()
+      if (!needle.isEmpty()
           && !((m.title + " " + m.path + " " + m.genres())
               .toLowerCase(Locale.ROOT)
-              .contains(query.toLowerCase(Locale.ROOT)))) continue;
+              .contains(needle))) continue;
       if (!genre.isEmpty() && !m.genres().contains(genre)) continue;
       items.add(m);
     }
@@ -694,8 +697,9 @@ public final class MainActivity extends Activity {
       return;
     }
     selected = null;
+    browseFocus = null;
     newScreen();
-    root.setPadding(dp(24), dp(8), dp(24), 0);
+    root.setPadding(dp(32), dp(10), dp(32), dp(12));
     nav();
     browseView = root;
     if (section.equals("Home")) home();
@@ -718,42 +722,47 @@ public final class MainActivity extends Activity {
     ArrayList<Movie> featured = new ArrayList<Movie>();
     for (Movie m : app.movies) if (m.raw.optBoolean("hasBackdrop")) featured.add(m);
     if (featured.isEmpty()) featured.addAll(app.movies);
-    final Movie m = featured.get(new Random().nextInt(featured.size()));
+    Movie previous = app.movie(featuredId);
+    final Movie m = previous != null ? previous : featured.get(new Random().nextInt(featured.size()));
+    featuredId = m.id;
     FrameLayout hero = new FrameLayout(this);
-    hero.setBackgroundColor(Ui.PANEL);
+    hero.setBackgroundDrawable(Ui.shape(Ui.PANEL, 0));
     ArtView backdrop = new ArtView(this, app, app.session, m.artwork(true), 960, 540);
     backdrop.forMovie(m,true);
     backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
     final FrameLayout.LayoutParams art = new FrameLayout.LayoutParams(-1, -1);
     art.leftMargin = 0;
     hero.addView(backdrop, art);
-    LinearLayout copy = Ui.column(this);
-    copy.setPadding(dp(22), dp(15), dp(22), dp(18));
-    copy.setBackgroundDrawable(new android.graphics.drawable.GradientDrawable(
+    View shade = new View(this);
+    shade.setBackgroundDrawable(new android.graphics.drawable.GradientDrawable(
         android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-        new int[]{0xf5101114,0xe0101114,0x00101114}));
+        new int[] {0xff101114, 0xe6101114, 0x66101114, 0x00101114}));
+    hero.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+    LinearLayout copy = Ui.column(this);
+    copy.setPadding(dp(26), dp(12), dp(12), dp(12));
     copy.setGravity(Gravity.CENTER_VERTICAL);
     TextView title = Ui.heading(this, m.title);
-    title.setTextSize(30);
+    title.setTextSize(36);
     Ui.ellipsis(title, 2);
     copy.addView(title);
     copy.addView(Ui.text(this, m.info(), 14, Ui.MUTED));
     TextView synopsis = Ui.label(this, m.meta.optString("overview"), 16);
     Ui.ellipsis(synopsis, 3);
+    if (synopsis.length() == 0) synopsis.setVisibility(View.GONE);
     synopsis.setPadding(0, dp(8), 0, dp(12));
     synopsis.setMaxWidth(dp(680));
     copy.addView(synopsis);
     LinearLayout actions = Ui.row(this);
     Ui.addButton(
         actions,
-        Ui.button(
+        Ui.primary(Ui.button(
             this,
             app.progress(m.id) > 0 ? "Resume" : "Play",
             new Runnable() {
               public void run() {
                 play(m, false);
               }
-            }));
+            })));
     Ui.addButton(
         actions,
         Ui.button(
@@ -767,21 +776,21 @@ public final class MainActivity extends Activity {
     copy.addView(actions);
     final FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(dp(440), -1, Gravity.LEFT);
     hero.addView(copy, cp);
-    content.addView(hero, new LinearLayout.LayoutParams(-1, dp(500)));
+    content.addView(hero, new LinearLayout.LayoutParams(-1, dp(300)));
     hero.addOnLayoutChangeListener(
         new View.OnLayoutChangeListener() {
           public void onLayoutChange(
               View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
             if (r - l == or - ol) return;
-            int width = r - l, copyWidth = Math.max(dp(300), (int) (width * .40));
+            int width = r - l, copyWidth = Math.min(width, Math.max(dp(310), (int) (width * .49)));
             cp.width = copyWidth;
             art.leftMargin = 0;
             art.width = width;
             copy.setLayoutParams(cp);
             backdrop.setLayoutParams(art);
             ViewGroup.LayoutParams bounds = hero.getLayoutParams();
-            bounds.height =
-                Math.round(width * 9f / 16);
+            bounds.height = Math.min(Math.round(width * 9f / 16),
+                Math.max(dp(230), Math.round(root.getHeight() * .62f)));
             hero.setLayoutParams(bounds);
           }
         });
@@ -790,6 +799,7 @@ public final class MainActivity extends Activity {
     content.addView(continueSlot);
     content.addView(recentSlot);
     refreshHomeRows();
+    contentRow(recentSlot, "All Movies", new ArrayList<Movie>(app.movies), false);
     if (app.movies.size() > 1) {
       ArrayList<Movie> rated = new ArrayList<Movie>();
       for (Movie item : app.movies) if (item.meta.optDouble("rating", 0) > 0) rated.add(item);
@@ -808,11 +818,28 @@ public final class MainActivity extends Activity {
   private void refreshHomeRows() {
     if (continueSlot == null || recentSlot == null) return;
     final int y = homeScroll == null ? 0 : homeScroll.getScrollY();
+    View focused = browseFocus;
+    boolean wasInContinue = focused != null && focused.getTag() instanceof String
+        && continueSlot.findViewWithTag(focused.getTag()) == focused;
+    View oldRow = continueSlot.getChildAt(1);
+    int x = oldRow == null ? 0 : oldRow.getScrollX();
     continueSlot.removeAllViews();
-    recentSlot.removeAllViews();
     contentRow(continueSlot, "Continue watching", list("Continue watching"), true);
-    contentRow(recentSlot, "All Movies", new ArrayList<Movie>(app.movies), false);
-    if (homeScroll != null)
+    if (wasInContinue) {
+      browseFocus = continueSlot.findViewWithTag(focused.getTag());
+      if (browseFocus == null)
+        browseFocus = recentSlot.findViewWithTag(focused.getTag());
+      if (browseFocus == null) {
+        HorizontalScrollView titles = (HorizontalScrollView) recentSlot.getChildAt(1);
+        if (titles != null) browseFocus = ((LinearLayout) titles.getChildAt(0)).getChildAt(0);
+      }
+    }
+    View newRow = continueSlot.getChildAt(1);
+    if (!wasInContinue && newRow != null && x > 0)
+      newRow.post(new Runnable() {
+        public void run() { newRow.scrollTo(x, 0); }
+      });
+    if (!wasInContinue && homeScroll != null)
       homeScroll.post(
           new Runnable() {
             public void run() {
@@ -854,13 +881,10 @@ public final class MainActivity extends Activity {
   private View card(final Movie movie, boolean landscape) {
     MovieCard card = new MovieCard(this, app, landscape);
     card.bind(movie);
-    card.setOnClickListener(
-        new View.OnClickListener() {
-          public void onClick(View v) {
-            browseFocus = v;
-            details(movie, true);
-          }
-        });
+    card.setTag(movie.id);
+    card.setOnClickListener(new View.OnClickListener() {
+      public void onClick(View view) { details(movie, true); }
+    });
     return card;
   }
 
@@ -936,7 +960,8 @@ public final class MainActivity extends Activity {
             }));
     root.addView(tools);
     final List<Movie> items = list(section);
-    final int start = Math.min(page * 48, items.size());
+    page = Math.min(page, Math.max(0, (items.size() - 1) / 48));
+    final int start = page * 48;
     final int count = Math.min(48, items.size() - start);
     final boolean landscape =
         section.equals("Continue watching") || section.equals("Recently watched");
@@ -946,7 +971,6 @@ public final class MainActivity extends Activity {
     grid.setHorizontalSpacing(dp(12));
     grid.setVerticalSpacing(dp(14));
     grid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
-    grid.setSelector(android.R.color.transparent);
     grid.setAdapter(
         new BaseAdapter() {
           public int getCount() {
@@ -975,14 +999,18 @@ public final class MainActivity extends Activity {
     grid.setOnItemClickListener(
         new AdapterView.OnItemClickListener() {
           public void onItemClick(AdapterView<?> p, View v, int at, long id) {
-            browseFocus = v;
             details(items.get(start + at), true);
           }
         });
-    grid.setSelector(Ui.shape(0x00ffffff, Color.WHITE));
+    grid.setSelector(Ui.shape(0x00ffffff, Ui.FOCUS));
     grid.setDrawSelectorOnTop(true);
     root.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
-    if (items.isEmpty()) root.addView(Ui.text(this, "No titles found.", 18, Ui.MUTED));
+    if (items.isEmpty()) {
+      grid.setVisibility(View.GONE);
+      root.addView(Ui.text(this, query.isEmpty() ? "No titles found." : "No matches for “" + query + "”.", 18, Ui.MUTED));
+      tools.getChildAt(1).requestFocus();
+      return;
+    }
     LinearLayout pages = Ui.row(this);
     if (page > 0)
       Ui.addButton(
@@ -1035,6 +1063,7 @@ public final class MainActivity extends Activity {
               public void onClick(DialogInterface d, int w) {
                 query = field.getText().toString().trim();
                 section = "Search";
+                genre = "";
                 page = 0;
                 browse();
               }
@@ -1089,14 +1118,14 @@ public final class MainActivity extends Activity {
     LinearLayout actions = Ui.row(this);
     Ui.addButton(
         actions,
-        Ui.button(
+        Ui.primary(Ui.button(
             this,
             app.progress(m.id) > 0 ? "Resume · " + Movie.time(app.progress(m.id)) : "Play",
             new Runnable() {
               public void run() {
                 play(m, false);
               }
-            }));
+            })));
     if (app.progress(m.id) > 0)
       Ui.addButton(
           actions,
@@ -1197,6 +1226,7 @@ public final class MainActivity extends Activity {
       setContentView(browseView);
       root = (LinearLayout) browseView;
       updateProgress(root);
+      if (section.equals("Home")) refreshHomeRows();
       if (browseFocus != null) browseFocus.requestFocus();
     } else browse();
   }

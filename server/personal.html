@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101010">
+  <title>Personal Media · LocalCinema</title>
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/personal.css">
+  <script defer src="/personal.js"></script>
+</head>
+<body class="personal-page">
+  <header class="topbar personal-header">
+    <div class="header-left"><a class="brand" href="/" aria-label="LocalCinema home"><span class="brand-mark">L</span><span>local<span class="brand-light">cinema</span></span></a></div>
+    <nav class="media-nav" aria-label="Libraries"><a href="/">Library</a><a href="/personal.html" aria-current="page">Personal Media</a></nav>
+    <div class="top-actions"><span id="personal-profile" class="count"></span></div>
+  </header>
+  <main class="personal-main">
+    <div class="personal-heading"><div><h1>Personal Media</h1><p>Photos and videos saved to your profile on this server.</p></div><button id="personal-refresh" class="secondary-button" type="button">Refresh</button></div>
+    <div id="personal-message" class="personal-message" role="status" aria-live="polite">Opening your media…</div>
+    <form id="personal-upload" class="upload-panel" hidden>
+      <label for="personal-files">Choose photos or videos</label>
+      <div class="upload-actions"><input id="personal-files" type="file" multiple required><button id="upload-start" class="primary-button" type="submit">Upload</button><button id="upload-cancel" class="secondary-button" type="button" hidden>Cancel</button></div>
+      <progress id="upload-progress" value="0" max="100" aria-label="Upload progress" hidden></progress>
+      <div id="upload-status" role="status" aria-live="polite"></div>
+    </form>
+    <section id="personal-preview" tabindex="-1" aria-labelledby="personal-preview-title" hidden>
+      <div class="personal-preview-heading"><h2 id="personal-preview-title"></h2><button id="personal-close" class="secondary-button" type="button">Close preview</button></div>
+      <div id="personal-preview-media"></div>
+      <p id="personal-playback-error" role="alert" hidden>This browser cannot open this format. Save the original to open it with another app.</p>
+      <a id="personal-save" class="details-link">Save original</a>
+    </section>
+    <section id="personal-grid" aria-label="Your uploaded files" class="personal-grid"></section>
+    <div class="personal-more"><button id="personal-more" type="button" class="secondary-button" hidden>Show more</button></div>
+  </main>
+</body>
+</html>
