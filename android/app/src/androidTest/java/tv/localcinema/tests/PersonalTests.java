@@ -38,8 +38,11 @@ public final class PersonalTests extends Instrumentation {
       bitmap.eraseColor(0xff304060);
       try (FileOutputStream stream = new FileOutputStream(image)) { bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream); }
       bitmap.recycle();
-      addMonitor(new IntentFilter(Intent.ACTION_OPEN_DOCUMENT), new ActivityResult(Activity.RESULT_OK, new Intent().setData(Uri.fromFile(image))), true);
       final Activity activity = startActivitySync(new Intent(getTargetContext(), PersonalActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+      IntentFilter picker = new IntentFilter(Intent.ACTION_OPEN_DOCUMENT);
+      picker.addCategory(Intent.CATEGORY_OPENABLE);
+      picker.addDataType("*/*");
+      addMonitor(picker, new ActivityResult(Activity.RESULT_OK, new Intent().setData(Uri.fromFile(image))), true);
       final View root = activity.getWindow().getDecorView();
       final TextView upload = waitFor(root, "Upload files", true);
       runOnMainSync(new Runnable() { public void run() { upload.performClick(); } });
