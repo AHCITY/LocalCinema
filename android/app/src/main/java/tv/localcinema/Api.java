@@ -49,6 +49,7 @@ public final class Api {
     if (!u.getProtocol().equals("http")
         || u.getUserInfo() != null
         || u.getQuery() != null
+        || u.getRef() != null
         || (!u.getPath().equals("") && !u.getPath().equals("/")))
       throw new IOException("Enter a local IP or hostname, with an optional port.");
     InetAddress[] addresses = InetAddress.getAllByName(u.getHost());
@@ -89,7 +90,7 @@ public final class Api {
   }
 
   static HttpURLConnection open(Session s, String path) throws IOException {
-    HttpURLConnection c = (HttpURLConnection) new URL(s.base + path).openConnection();
+    HttpURLConnection c = (HttpURLConnection) new URL(s.base + path).openConnection(Proxy.NO_PROXY);
     c.setConnectTimeout(4000);
     c.setReadTimeout(12000);
     c.setInstanceFollowRedirects(false);

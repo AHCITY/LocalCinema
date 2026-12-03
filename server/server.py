@@ -560,6 +560,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(discovery_health(getattr(self.server, "server_id", ""), self.server.server_port))
         if path in ("/", "/index.html"):
             return self.serve_static("index.html", "text/html; charset=utf-8")
+        if path == "/brand.png":
+            return self.serve_file(APP_DIR / "brand.png", "image/png", cache_ttl=86400)
         if path.startswith("/avatars/"):
             avatar = Path(path.rsplit("/", 1)[-1]).stem
             if avatar in PROFILE_AVATARS and path.endswith(".svg"):

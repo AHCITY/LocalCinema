@@ -20,6 +20,7 @@ public final class Discovery {
     JSONObject j = Api.request(new Api.Session(base, "", "", "", ""), "/api/health", null).json;
     if (!"localcinema".equals(j.optString("service"))
         || j.optInt("protocol") != 1
+        || !"ready".equals(j.optString("status"))
         || !j.optString("serverId").matches("[a-f0-9]{32}"))
       throw new Exception("Not a compatible LocalCinema server.");
     return new Server(base, j.getString("serverId"));

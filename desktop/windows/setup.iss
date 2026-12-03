@@ -11,25 +11,25 @@
   #define AppTitle "LocalCinema"
   #define FolderName "LocalCinema Client"
   #define AppIdentifier "LocalCinema.Client"
-  #define OutputName "LocalCinema-Client-Setup-v1.4.0-x64"
+  #define OutputName "LocalCinema-Client-Setup-v1.4.1-x64"
   #define IconPath "Client\LocalCinema.exe"
 #elif BuildKind == "server"
   #define AppTitle "LocalCinema Server"
   #define FolderName "LocalCinema Server"
   #define AppIdentifier "LocalCinema.Server"
-  #define OutputName "LocalCinema-Server-Setup-v1.4.0-x64"
+  #define OutputName "LocalCinema-Server-Setup-v1.4.1-x64"
   #define IconPath "Server\LocalCinema.Server.exe"
 #else
   #define AppTitle "LocalCinema App and Server"
   #define FolderName "LocalCinema"
   #define AppIdentifier "LocalCinema.Complete"
-  #define OutputName "LocalCinema-Setup-v1.4.0-x64"
+  #define OutputName "LocalCinema-Setup-v1.4.1-x64"
   #define IconPath "Client\LocalCinema.exe"
 #endif
 [Setup]
 AppId={#AppIdentifier}
 AppName={#AppTitle}
-AppVersion=1.4.0
+AppVersion=1.4.1
 AppPublisher=AHCITY
 AppPublisherURL=https://github.com/AHCITY/LocalCinema
 DefaultDirName={localappdata}\Programs\{#FolderName}

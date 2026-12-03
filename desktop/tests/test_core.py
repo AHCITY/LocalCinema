@@ -38,7 +38,7 @@ class DesktopTests(unittest.TestCase):
     def test_private_addresses_only(self):
         self.assertEqual(normalize_address('127.0.0.1:8766'), 'http://127.0.0.1:8766')
         self.assertEqual(normalize_address('[::1]:8000'), 'http://[::1]:8000')
-        for value in ['https://8.8.8.8', 'file:///tmp/a', 'http://user:pass@localhost', 'localhost/a', 'localhost?x=1', '127.0.0.1:99999']:
+        for value in ['https://8.8.8.8', 'file:///tmp/a', 'http://user:pass@localhost', 'localhost/a', 'localhost?x=1', '127.0.0.1:99999', '127.0.0.1:0']:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 normalize_address(value)
     def test_corrupt_config_uses_safe_defaults(self):
@@ -73,7 +73,8 @@ class DesktopTests(unittest.TestCase):
         thread.start()
         url = 'http://127.0.0.1:' + str(server.server_port)
         try:
-            self.assertEqual(verify_server(url)['id'], 'a' * 32)
+            with patch('ssl.create_default_context', side_effect=FileNotFoundError('missing TLS data')):
+                self.assertEqual(verify_server(url)['id'], 'a' * 32)
             with self.assertRaises(ValueError):
                 verify_server(url, 'b' * 32)
             with patch('core.local_ips', return_value=[]):

@@ -67,7 +67,8 @@ class ServerTray:
             icon=str(icon) if icon.exists() else 'localcinema'
             self.indicator=Indicator.Indicator.new('localcinema-server',icon,Indicator.IndicatorCategory.APPLICATION_STATUS)
             menu=Gtk.Menu()
-            for label,callback in [('Open Server',self.show),('Open Library',lambda:threading.Thread(target=self.open_library,daemon=True).start()),('Start server',self.toggle),('Exit',self.exit)]:
+            for label,callback in [('Open server manager',self.show),('Open library',lambda:threading.Thread(target=self.open_library,daemon=True).start()),('Start server',self.toggle),('Exit LocalCinema',self.exit)]:
+                if label=='Exit LocalCinema':menu.append(Gtk.SeparatorMenuItem())
                 item=Gtk.MenuItem.new_with_label(label);item.connect('activate',lambda _,call=callback:call());menu.append(item)
                 if label=='Start server':self.toggle_item=item
             menu.show_all();self.indicator.set_menu(menu)

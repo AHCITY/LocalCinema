@@ -11,7 +11,7 @@ import tarfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-VERSION = '1.4.0'
+VERSION = '1.4.1'
 OUT = HERE / 'dist/ubuntu'
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -56,6 +56,7 @@ def add(path, name):
 for filename in ('connection.py', 'native.py', 'errors.py'):
     add(HERE / filename, 'usr/share/localcinema/desktop/' + filename)
 add(HERE / 'ui/style.css', 'usr/share/localcinema/desktop/ui/style.css')
+add(HERE / 'assets/icon.png', 'usr/share/localcinema/desktop/ui/icon.png')
 # Only pure-Python runtime files: no .NET assemblies, native DLLs or Android JARs.
 for package in ['pywebview', 'bottle', 'proxy_tools', 'typing_extensions']:
     dist = metadata.distribution(package)
@@ -70,7 +71,7 @@ for package in ['pywebview', 'bottle', 'proxy_tools', 'typing_extensions']:
             add(source, 'usr/share/localcinema/vendor/' + Path(relative).as_posix())
 add(ROOT / 'LICENSE', 'usr/share/doc/localcinema-common/copyright')
 add(ROOT / 'THIRD_PARTY_NOTICES.md', 'usr/share/doc/localcinema-common/THIRD_PARTY_NOTICES.md')
-icon = ROOT / 'android/app/src/main/res/drawable-nodpi/icon.png'
+icon = HERE / 'assets/icon.png'
 add(icon, 'usr/share/icons/hicolor/256x256/apps/localcinema.png')
 deb('localcinema-common', 'python3 (>= 3.10)', 'LocalCinema shared desktop runtime', common)
 gui = f'localcinema-common (= {VERSION}), python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, gstreamer1.0-plugins-good, gstreamer1.0-libav'
@@ -92,23 +93,23 @@ for name, title in [('client', 'LocalCinema'), ('server', 'LocalCinema Server')]
             rel = path.relative_to(ROOT / 'server')
             if not path.is_file() or any(p.startswith('.') or p in ('tests', '__pycache__') for p in rel.parts):
                 continue
-            if len(rel.parts) == 1 and path.suffix not in ('.py', '.html', '.css', '.js'):
+            if len(rel.parts) == 1 and path.name != 'brand.png' and path.suffix not in ('.py', '.html', '.css', '.js'):
                 continue
             files['usr/share/localcinema/server/' + rel.as_posix()] = (path.read_bytes(), False)
     deb('localcinema-' + name, gui + (', gir1.2-ayatanaappindicator3-0.1' if name=='server' else ''), title + ' desktop application', files, recommends='ffmpeg' if name == 'server' else '')
 install = '''#!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-printf '\nLocalCinema 1.4.0 — Ubuntu 22.04 / 24.04\n1) App (watch movies)\n2) Server manager\n3) Both\nChoose [1-3]: '
+printf '\nLocalCinema 1.4.1 — Ubuntu 22.04 / 24.04\n1) App (watch movies)\n2) Server manager\n3) Both\nChoose [1-3]: '
 read -r choice
 case "$choice" in
-  1) packages='./localcinema-client_1.4.0_all.deb' ;;
-  2) packages='./localcinema-server_1.4.0_all.deb' ;;
-  3) packages='./localcinema-client_1.4.0_all.deb ./localcinema-server_1.4.0_all.deb' ;;
+  1) packages='./localcinema-client_1.4.1_all.deb' ;;
+  2) packages='./localcinema-server_1.4.1_all.deb' ;;
+  3) packages='./localcinema-client_1.4.1_all.deb ./localcinema-server_1.4.1_all.deb' ;;
   *) printf 'No changes made. Choose 1, 2 or 3 next time.\n'; exit 1 ;;
 esac
 # Word splitting intentionally expands these fixed package names; no user text.
-sudo apt install ./localcinema-common_1.4.0_all.deb $packages
+sudo apt install ./localcinema-common_1.4.1_all.deb $packages
 printf '\nOpen LocalCinema or LocalCinema Server from Applications.\n'
 '''
 readme = '''LocalCinema for Ubuntu 22.04 / 24.04

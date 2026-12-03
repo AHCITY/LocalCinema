@@ -8,7 +8,7 @@ profiles, artwork and playback progress.
 
 ## Builds
 
-The [v1.4.0 release](https://github.com/AHCITY/LocalCinema/releases/tag/v1.4.0)
+The [v1.4.1 release](https://github.com/AHCITY/LocalCinema/releases/tag/v1.4.1)
 contains Windows installers, the Ubuntu installer bundle, the Android TV APK
 and the standalone web server ZIP. On the development PC the same files are in
 **LocalCinema Setup** at the top of the workspace.

@@ -1,5 +1,12 @@
 # Changes
 
+## 1.4.1 — 2026-12-03
+
+- Fixed manual connection and discovery in the Windows viewer. The packaged viewer now checks local HTTP servers without starting TLS and includes the runtime's certificate data for HTTPS.
+- Added a same-computer discovery probe, let manual connections proceed while discovery runs, and kept a working connection open when the preference file cannot be written.
+- Android uses direct LAN connections and checks the server readiness response. The APK keeps the original minimum Android version and signing certificate.
+- Refreshed the Windows tray menu and the red launcher artwork across Windows, Ubuntu, Android, Android TV and the web.
+
 ## 1.4.0 — 2026-12-03
 
 - Added Personal Media to the website, desktop viewer and Android TV. It keeps uploaded photos and videos separate from movies and series and uses the same PIN profile across devices.

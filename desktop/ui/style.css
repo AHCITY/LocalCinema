@@ -50,3 +50,4 @@ footer{color:#989eb1}
   .status-panel>.primary{min-width:0}
   .input-action input{flex:1;min-width:140px}
 }
+.brand img.mark{width:36px;height:36px;display:block;flex:none;background:none;border-radius:0}

@@ -1,5 +1,7 @@
 """Viewer-only entry point. No server code, admin API, or process manager imports."""
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
 import sys
@@ -13,6 +15,11 @@ def desktop():
     root = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parent))
     home = user_home()
     home.mkdir(parents=True, exist_ok=True)
+    logger = logging.getLogger('localcinema.client')
+    try:
+        logger.addHandler(RotatingFileHandler(home / 'client.log', maxBytes=131072, backupCount=1, encoding='utf-8'))
+    except OSError:
+        pass  # A diagnostic file is optional.
     config_path = home / 'client.json'
     config = {'lastServer': None}
     try:
@@ -34,20 +41,33 @@ def desktop():
                 return {'ok': True, 'url': self.home_url+'#choose'}
             if not self.home_url or window.get_current_url().split('#')[0] != self.home_url:
                 raise PermissionError('Only the connection screen can manage this connection.')
-            with self.lock:
-                try:
-                    if action == 'state':
+            try:
+                if action == 'state':
+                    with self.lock:
                         return {'ok': True, 'version': VERSION, **config}
-                    if action == 'discover':
-                        return {'ok': True, 'servers': discover(config['lastServer'])}
-                    if action == 'connect':
-                        found = verify_server(value['url'], value.get('id'))
-                        atomic_json(config_path, {'lastServer': found})
+                if action == 'discover':
+                    with self.lock:
+                        remembered = config['lastServer']
+                    return {'ok': True, 'servers': discover(remembered)}
+                if action == 'connect':
+                    found = verify_server(value['url'], value.get('id'))
+                    with self.lock:
                         config['lastServer'] = found
-                        return {'ok': True, 'url': found['url']}
-                    raise ValueError('This application only connects to a media server.')
-                except (OSError, ValueError, KeyError, TypeError):
-                    return {'ok': False, 'error': 'Could not connect. Check the address and keep LocalCinema Server running on the same network.'}
+                        try:
+                            atomic_json(config_path, {'lastServer': found})
+                        except OSError:
+                            logger.warning('Could not save the connected server', exc_info=True)
+                    return {'ok': True, 'url': found['url']}
+                raise ValueError('Choose a LocalCinema server.')
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                logger.warning('Connection action %s failed', action, exc_info=True)
+                if isinstance(error, ValueError) and not isinstance(error, json.JSONDecodeError):
+                    message = str(error)
+                elif isinstance(error, TimeoutError):
+                    message = 'The server did not respond. Check its address and make sure both devices are on the same network.'
+                else:
+                    message = 'Could not reach this LocalCinema server. Check the address shown in LocalCinema Server.'
+                return {'ok': False, 'error': message}
     api = Api()
     window = webview.create_window('LocalCinema', str(root / 'ui/client.html'), js_api=api,
         width=1280, height=800, min_size=(800,560), background_color='#101010')

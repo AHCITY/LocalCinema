@@ -1,5 +1,6 @@
 """Desktop connection and process management. No GUI or third-party imports."""
 from __future__ import annotations
+import http.client
 import ipaddress
 import json
 import os
@@ -7,14 +8,11 @@ from pathlib import Path
 import secrets
 import shutil
 import socket
-import subprocess
-import sys
-import threading
+import tempfile
 import time
 import urllib.parse
-import urllib.request
 
-VERSION = '1.4.0'
+VERSION = '1.4.1'
 
 
 def user_home():
@@ -28,9 +26,16 @@ def user_home():
 def atomic_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix('.tmp')
-    temporary.write_text(json.dumps(value, indent=2), encoding='utf-8')
-    os.replace(temporary, path)
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                     prefix=path.name + '.', suffix='.tmp', delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(value, stream, indent=2)
+            stream.close()
+            os.replace(temporary, path)
+        finally:
+            stream.close()
+            temporary.unlink(missing_ok=True)
 
 
 def private_address(address):
@@ -50,7 +55,9 @@ def normalize_address(value):
             or parsed.username or parsed.password or parsed.path not in ('', '/')
             or parsed.query or parsed.fragment):
         raise ValueError('Enter a local server address, for example 192.168.1.10:8000.')
-    port = parsed.port or (8000 if parsed.scheme == 'http' else 443)
+    port = parsed.port
+    if port is None:
+        port = 8000 if parsed.scheme == 'http' else 443
     if not 1 <= port <= 65535:
         raise ValueError('Choose a port between 1 and 65535.')
     addresses = socket.getaddrinfo(parsed.hostname, port, type=socket.SOCK_STREAM)
@@ -60,16 +67,21 @@ def normalize_address(value):
     return f'{parsed.scheme}://{host}:{port}'
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args):
-        return None
-
-
 def verify_server(address, expected_id=None):
     url = normalize_address(address)
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    with opener.open(url + '/api/health', timeout=2.5) as response:
+    parsed = urllib.parse.urlsplit(url)
+    connection_type = http.client.HTTPSConnection if parsed.scheme == 'https' else http.client.HTTPConnection
+    connection = connection_type(parsed.netloc, timeout=2.5)
+    try:
+        connection.request('GET', '/api/health', headers={'Accept': 'application/json', 'Connection': 'close'})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ValueError('This address did not return a LocalCinema server.')
         payload = response.read(4097)
+    except http.client.HTTPException as error:
+        raise OSError('The server closed the connection or returned an invalid HTTP response.') from error
+    finally:
+        connection.close()
     if len(payload) > 4096:
         raise ValueError('This address did not return a LocalCinema server.')
     data = json.loads(payload)
@@ -109,7 +121,7 @@ def discover(last=None):
         except (OSError, ValueError, KeyError):
             pass
     nonce = secrets.token_hex(16)
-    targets = {'255.255.255.255'}
+    targets = {'255.255.255.255', '127.0.0.1'}
     # Limited broadcast plus interface-local probes; no IP/subnet scanning.
     targets.update(local_ips())
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:

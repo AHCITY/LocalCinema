@@ -3,20 +3,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import sysconfig
 import importlib.metadata as metadata
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DEST = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / 'dist/windows'
 assets = HERE / 'assets'
-assets.mkdir(exist_ok=True)
-source = ROOT / 'android/app/src/main/res/drawable-nodpi/icon.png'
-shutil.copyfile(source, assets / 'icon.png')
-# ICO with a PNG payload; supported by Windows Vista and newer.
-import struct
-png = source.read_bytes()
-width, height = struct.unpack('>II', png[16:24])
-(assets / 'icon.ico').write_bytes(struct.pack('<HHH', 0, 1, 1) + struct.pack('<BBBBHHII', width if width < 256 else 0, height if height < 256 else 0, 0, 0, 1, 32, len(png), 22) + png)
 def build(kind):
     client = kind == 'client'
     name = 'LocalCinema' if client else 'LocalCinema.Server'
@@ -29,6 +22,12 @@ def build(kind):
             '--version-file', str(version), '--hidden-import', 'webview.platforms.edgechromium', '--hidden-import', 'webview.platforms.winforms']
     for filename in (['client.html','client.js','style.css'] if client else ['index.html','server.js','style.css']):
         args += ['--add-data', f'{HERE / "ui" / filename};ui']
+    args += ['--add-data', f'{assets / "icon.png"};ui']
+    # The bundled Codex Python distribution also loads its distrust list
+    # alongside ssl.py. Keep that data when freezing with that interpreter.
+    distrust_list = Path(sysconfig.get_path('stdlib')) / 'codex-rejected-cas.pem'
+    if distrust_list.is_file():
+        args += ['--add-data', f'{distrust_list};.']
     for unused in ['PyQt5','PyQt6','PySide2','PySide6','gi','webview.platforms.android','webview.platforms.cocoa','webview.platforms.gtk','webview.platforms.qt']:
         args += ['--exclude-module', unused]
     if client:
@@ -37,7 +36,7 @@ def build(kind):
     else:
         args += ['--paths', str(ROOT / 'server'), '--hidden-import', 'server', '--hidden-import', 'compatibility']
         for item in (ROOT / 'server').iterdir():
-            if item.suffix in ('.html', '.css', '.js') or item.name in ('vendor', 'avatars'):
+            if item.suffix in ('.html', '.css', '.js') or item.name in ('brand.png', 'vendor', 'avatars'):
                 args += ['--add-data', f'{item};server/{item.name}' if item.is_dir() else f'{item};server']
     subprocess.run([*args, str(HERE / ('client.py' if client else 'main.py'))], check=True)
     output = DEST / name

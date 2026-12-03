@@ -3,6 +3,57 @@ import hashlib
 import threading
 
 
+def style_menu(menu):
+    from System.Drawing import Color, Pen, SolidBrush
+    from System.Windows.Forms import Padding, SystemInformation, ToolStripProfessionalRenderer
+
+    menu.ShowImageMargin = False
+    menu.ShowCheckMargin = False
+    menu.Padding = Padding(5)
+    if SystemInformation.HighContrast:
+        return
+
+    menu.BackColor = Color.FromArgb(25, 26, 31)
+    menu.ForeColor = Color.FromArgb(247, 244, 247)
+    border = Color.FromArgb(63, 56, 64)
+    selection = Color.FromArgb(91, 27, 45)
+    renderer = ToolStripProfessionalRenderer()
+    renderer.RoundedEdges = False
+
+    def background(sender, event):
+        event.Graphics.Clear(menu.BackColor)
+
+    def outline(sender, event):
+        size = event.ToolStrip.ClientSize
+        pen = Pen(border)
+        try:
+            event.Graphics.DrawRectangle(pen, 0, 0, size.Width - 1, size.Height - 1)
+        finally:
+            pen.Dispose()
+
+    def item_background(sender, event):
+        item = event.Item
+        brush = SolidBrush(selection if item.Selected and item.Enabled else menu.BackColor)
+        try:
+            event.Graphics.FillRectangle(brush, 0, 0, item.Width, item.Height)
+        finally:
+            brush.Dispose()
+
+    def separator(sender, event):
+        item = event.Item
+        pen = Pen(border)
+        try:
+            event.Graphics.DrawLine(pen, 6, item.Height // 2, item.Width - 6, item.Height // 2)
+        finally:
+            pen.Dispose()
+
+    renderer.RenderToolStripBackground += background
+    renderer.RenderToolStripBorder += outline
+    renderer.RenderMenuItemBackground += item_background
+    renderer.RenderSeparator += separator
+    menu.Renderer = renderer
+
+
 class SingleInstance:
     def __init__(self, home):
         import clr
@@ -50,22 +101,37 @@ class ServerTray:
         if self.icon:
             return
         from System import Action
-        from System.Drawing import Color, Icon
-        from System.Windows.Forms import NotifyIcon, ContextMenuStrip, ToolStripMenuItem
+        from System.Windows.Forms import (
+            NotifyIcon, ContextMenuStrip, Padding, ToolStripLabel, ToolStripMenuItem, ToolStripSeparator,
+        )
         def setup():
             if self.icon:
                 return
             self.icon = NotifyIcon()
             self.icon.Icon = self.window.native.Icon
             menu = ContextMenuStrip()
-            menu.BackColor = Color.FromArgb(28,29,34)
-            menu.ForeColor = Color.White
-            for label, callback in [('Open Server', self.show), ('Open Library', lambda: threading.Thread(target=self.open_library,daemon=True).start()), ('Start server', self.toggle), ('Exit', self.exit)]:
+            style_menu(menu)
+            self.status_item = ToolStripLabel('Server stopped')
+            self.status_item.Padding = Padding(8, 4, 8, 4)
+            menu.Items.Add(self.status_item)
+            menu.Items.Add(ToolStripSeparator())
+            for label, callback in [
+                ('Open server manager', self.show),
+                ('Open library', self.open_from_tray),
+                ('Start server', self.toggle),
+                ('Exit LocalCinema', self.exit),
+            ]:
+                if label == 'Exit LocalCinema':
+                    menu.Items.Add(ToolStripSeparator())
                 item = ToolStripMenuItem(label)
+                item.Padding = Padding(8, 4, 12, 4)
                 item.Click += lambda sender, args, call=callback: call()
                 menu.Items.Add(item)
                 if label == 'Start server':
                     self.toggle_item = item
+                elif label == 'Open library':
+                    self.library_item = item
+            menu.Opening += lambda sender, args: self.update_menu()
             self.icon.ContextMenuStrip = menu
             self.icon.DoubleClick += lambda sender,args: self.show()
             self.icon.Visible = True
@@ -85,13 +151,23 @@ class ServerTray:
         self.wake_thread.start()
     def update(self):
         if self.icon:
-            def state():
-                if not self.icon:
-                    return
-                self.icon.Text = 'LocalCinema Server — ' + ('Running' if self.manager.running else 'Stopped')
-                self.toggle_item.Text = 'Stop server' if self.manager.running else 'Start server'
-                self.toggle_item.Enabled = not self.busy.locked()
-            self.ui(state)
+            self.ui(self.update_menu)
+
+    def update_menu(self):
+        if not self.icon:
+            return
+        running = self.manager.running
+        stop_file = self.manager.stop_file
+        ready = running and stop_file is not None and stop_file.with_suffix('.ready').is_file()
+        status = 'Running' if ready else 'Starting' if running else 'Stopped'
+        self.icon.Text = 'LocalCinema Server — ' + status
+        self.status_item.Text = 'Server ' + status.lower()
+        self.toggle_item.Text = 'Stop server' if running else 'Start server'
+        self.toggle_item.Enabled = not self.busy.locked()
+        self.library_item.Enabled = ready
+
+    def open_from_tray(self):
+        threading.Thread(target=self.open_library, daemon=True).start()
     def toggle(self):
         if not self.busy.acquire(False):
             return
@@ -143,6 +219,8 @@ class ServerTray:
         if worker and worker is not threading.current_thread():
             worker.join(timeout=2)
         if self.icon:
+            menu = self.icon.ContextMenuStrip
             self.icon.Visible = False
             self.icon.Dispose()
             self.icon = None
+            menu.Dispose()

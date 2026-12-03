@@ -93,3 +93,4 @@ img.profile-avatar,.profile-avatar img,.avatar-option img{padding:10%;background
   .profile-gate{padding:12px}
   .profile-panel{padding:20px}
 }
+img.brand-mark{object-fit:contain;flex:none;background:none;border-radius:0}
