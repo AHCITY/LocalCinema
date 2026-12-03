@@ -44,15 +44,19 @@ def create(*args,**kwargs):
             wait(lambda:holder.get('tray') and holder['tray'].icon)
             results.append('Server initializes its native system tray')
             from System import Action
-            from System.Windows.Forms import MenuStrip
+            from System.Windows.Forms import MenuStrip, ToolStripSeparator
             values={}
             def inspect():
                 values['menus']=sum(isinstance(c,MenuStrip) and c.Visible for c in window.native.Controls)
-                values['items']=[str(i.Text) for i in holder['tray'].icon.ContextMenuStrip.Items]
+                menu=holder['tray'].icon.ContextMenuStrip
+                values['items']=[str(i.Text) for i in menu.Items if not isinstance(i,ToolStripSeparator)]
+                values['image_margin']=menu.ShowImageMargin
+                values['library_enabled']=holder['tray'].library_item.Enabled
             window.native.Invoke(Action(inspect))
             assert not values['menus'],values
-            assert values['items']==['Open Server','Open Library','Start server','Exit'],values
-            results.append('No redundant native menu bar; four tray actions are present')
+            assert values['items']==['Server stopped','Open server manager','Open library','Start server','Exit LocalCinema'],values
+            assert not values['image_margin'] and not values['library_enabled'],values
+            results.append('Tray has a status label, four actions and no empty icon column')
             window.evaluate_js("location.hash='library'")
             assert not window.evaluate_js("document.documentElement.scrollWidth>innerWidth")
             window.resize(800,600);time.sleep(.4)
