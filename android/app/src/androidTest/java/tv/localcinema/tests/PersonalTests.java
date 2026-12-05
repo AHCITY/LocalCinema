@@ -1,6 +1,7 @@
 package tv.localcinema.tests;
 
 import android.app.Activity;
+import android.app.Application;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -19,6 +20,7 @@ import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
 import java.net.URL;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import tv.localcinema.*;
@@ -144,25 +146,35 @@ public final class PersonalTests extends Instrumentation {
       clickGridTitle(current, "QA Playback 2");
       Activity repeat = waitForMonitorWithTimeout(monitor, 15000);
       requireVideo(repeat, ids[1]);
-      monitor = addMonitor(PlayerActivity.class.getName(), null, false);
-      waitFor(repeat.getWindow().getDecorView(), "Play now", true);
-      long deadline = (Long) field(repeat, "nextDeadline");
-      if (deadline - SystemClock.uptimeMillis() < 3500) throw new AssertionError("Expected a five-second countdown");
-      Thread.sleep(Math.max(0, deadline - SystemClock.uptimeMillis() - 800));
-      if (repeat.isFinishing()) throw new AssertionError("Autoplay advanced early");
-      Activity autoplayed = null;
-      while (SystemClock.uptimeMillis() < deadline + 12000) {
-        Activity candidate = monitor.getLastActivity();
-        if (candidate != null && candidate != repeat && ids[0].equals(candidate.getIntent().getStringExtra("id"))) {
-          autoplayed = candidate;
-          break;
+      AtomicReference<Activity> created = new AtomicReference<>();
+      Application application = repeat.getApplication();
+      Application.ActivityLifecycleCallbacks nextActivity = new Application.ActivityLifecycleCallbacks() {
+        public void onActivityCreated(Activity activity, Bundle saved) {
+          if (activity instanceof PlayerActivity && ids[0].equals(activity.getIntent().getStringExtra("id")))
+            created.set(activity);
         }
-        Thread.sleep(150);
+        public void onActivityStarted(Activity activity) {}
+        public void onActivityResumed(Activity activity) {}
+        public void onActivityPaused(Activity activity) {}
+        public void onActivityStopped(Activity activity) {}
+        public void onActivitySaveInstanceState(Activity activity, Bundle state) {}
+        public void onActivityDestroyed(Activity activity) {}
+      };
+      runOnMainSync(() -> application.registerActivityLifecycleCallbacks(nextActivity));
+      try {
+        waitFor(repeat.getWindow().getDecorView(), "Play now", true);
+        long deadline = (Long) field(repeat, "nextDeadline");
+        if (deadline - SystemClock.uptimeMillis() < 3500) throw new AssertionError("Expected a five-second countdown");
+        Thread.sleep(Math.max(0, deadline - SystemClock.uptimeMillis() - 800));
+        if (repeat.isFinishing()) throw new AssertionError("Autoplay advanced early");
+        while (created.get() == null && SystemClock.uptimeMillis() < deadline + 12000)
+          Thread.sleep(150);
+        Activity completed = created.get();
+        requireVideo(completed, ids[0]);
+        runOnMainSync(() -> completed.finish());
+      } finally {
+        runOnMainSync(() -> application.unregisterActivityLifecycleCallbacks(nextActivity));
       }
-      removeMonitor(monitor);
-      requireVideo(autoplayed, ids[0]);
-      Activity completed = autoplayed;
-      runOnMainSync(() -> completed.finish());
     } finally {
       Api.request(owner, "/api/personal/manage", Api.object("action", "autoplay", "enabled", false));
       for (String id : ids)

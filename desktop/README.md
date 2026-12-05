@@ -41,8 +41,9 @@ The existing backend remains intended for trusted home networks.
 On Windows, close hides the server to its tray; **Exit** stops owned processes.
 On Ubuntu, background operation requires an active StatusNotifier/AppIndicator
 host. Without one, closing asks to stop the server; minimize to keep sharing.
-A second server-manager launch restores its existing instance. The viewer closes
-normally. No OS startup service, firewall rule or router setting is installed.
+A second server-manager launch restores its existing instance. The viewer
+continues running independently. **Settings > Startup** can start sharing at
+sign-in through a per-user startup entry. No firewall rule or router setting is installed.
 
 Settings and logs: `%LOCALAPPDATA%/LocalCinema` on Windows,
 `~/.local/share/LocalCinema` on Ubuntu. Uninstall preserves personal data.
