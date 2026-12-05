@@ -40,6 +40,25 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   private int generation;
   private final SeekGesture seekGesture = new SeekGesture();
   private boolean personal;
+  private PersonalQueue personalQueue;
+  private int personalIndex;
+  private boolean movingToNext;
+  private FrameLayout nextPanel;
+  private TextView nextCountdown;
+  private long nextDeadline;
+  private int indexedDuration;
+  private double lastPersonalPosition = -1;
+  private final Runnable nextTick = new Runnable() {
+    public void run() {
+      if (nextPanel == null || nextDeadline == 0 || !active || !app.owns(owner, ownerEpoch)) return;
+      long remaining = nextDeadline - SystemClock.uptimeMillis();
+      if (remaining <= 0) playNext();
+      else {
+        nextCountdown.setText("Playing in " + ((remaining + 999) / 1000) + " seconds");
+        ui.postDelayed(this, Math.min(remaining, 1000));
+      }
+    }
+  };
   private int revealKey = KeyEvent.KEYCODE_UNKNOWN;
   private volatile boolean partial, downloadReady, waitingForData;
   private volatile double playableSeconds;
@@ -85,7 +104,8 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
                   if (media != null && ready) {
                     try {
                       position = media.getCurrentPosition();
-                      duration = media.getDuration();
+                      int measured = media.getDuration();
+                      if (measured > 0) duration = measured;
                       playing = media.isPlaying();
                     } catch (IllegalStateException ignored) {
                     }
@@ -93,7 +113,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
                 }
               });
           if (!dragging && duration > 0) seek.setProgress((int) (10000L * position / duration));
-          if (!dragging) clock.setText(Movie.time(position / 1000.0) + " / " + Movie.time(duration / 1000.0));
+          if (!dragging) clock.setText(clockValue());
           updatePlayButton();
           ui.postDelayed(this, 1000);
         }
@@ -165,7 +185,17 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     downloadReady=download==null||download.optBoolean("ready",false);
     playableSeconds=download==null?0:download.optDouble("playableSeconds",0);
     volume = app.volume();
-    resumePosition = (int) Math.min(Integer.MAX_VALUE, app.progress(movie.id) * 1000);
+    double indexedPosition = personal ? getIntent().getDoubleExtra("position", 0) : app.progress(movie.id);
+    resumePosition = milliseconds(indexedPosition);
+    if (personal) {
+      PersonalQueue queue = app.personalQueue;
+      personalIndex = getIntent().getIntExtra("queueIndex", -1);
+      JSONObject entry = queue == null ? null : queue.at(personalIndex);
+      if (entry != null && queue.epoch == ownerEpoch && app.owns(queue.owner, queue.epoch)
+          && id.equals(entry.optString("id"))) personalQueue = queue;
+      indexedDuration = milliseconds(getIntent().getDoubleExtra("duration", 0));
+      duration = indexedDuration;
+    }
     if (getIntent().getBooleanExtra("restart", false)) resumePosition = 0;
     if (state != null) resumePosition = state.getInt("position", resumePosition);
     position = resumePosition;
@@ -185,6 +215,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     surface.setOnClickListener(
         new View.OnClickListener() {
           public void onClick(View v) {
+            stopNext(true);
             showControls();
           }
         });
@@ -282,7 +313,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     Ui.addButton(row, rewind);
     Ui.addButton(row, play);
     Ui.addButton(row, forward);
-    clock = Ui.label(this, "0:00 / 0:00", 16);
+    clock = Ui.label(this, clockValue(), 16);
     clock.setPadding(dp(12), 0, 0, 0);
     row.addView(clock, new LinearLayout.LayoutParams(0, -2, 1));
     gear =
@@ -311,6 +342,14 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     return Ui.dp(this, d);
   }
 
+  private static int milliseconds(double seconds) {
+    return (int) Math.min(Integer.MAX_VALUE, Math.max(0, seconds) * 1000);
+  }
+
+  private String clockValue() {
+    return Movie.time(position / 1000.0) + " / " + (duration > 0 ? Movie.time(duration / 1000.0) : "—");
+  }
+
   @Override
   protected void onResume() {
     super.onResume();
@@ -334,6 +373,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     // Enqueue the observed position before the library's onResume refresh.
     save(ended);
     active = false;
+    stopNext(true);
     ui.removeCallbacks(downloadPoll);
     seekGesture.release();
     revealKey = KeyEvent.KEYCODE_UNKNOWN;
@@ -349,6 +389,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   @Override
   protected void onDestroy() {
     ui.removeCallbacksAndMessages(null);
+    if (!movingToNext && personalQueue != null && app.personalQueue == personalQueue) app.personalQueue = null;
     if (engine != null) {
       engine.post(
           new Runnable() {
@@ -392,6 +433,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
 
   public void surfaceDestroyed(SurfaceHolder h) {
     surfaceReady = false;
+    stopNext(true);
     release(false);
   }
 
@@ -423,7 +465,8 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
                     public void onPrepared(MediaPlayer player) {
                       if (media != p || !active) return;
                       ready = true;
-                      duration = p.getDuration();
+                      int measured = p.getDuration();
+                      duration = measured > 0 ? measured : indexedDuration;
                       videoWidth = p.getVideoWidth();
                       videoHeight = p.getVideoHeight();
                       setScale(p);
@@ -468,7 +511,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
               p.setOnCompletionListener(
                   new MediaPlayer.OnCompletionListener() {
                     public void onCompletion(MediaPlayer player) {
-                      if (media != p) return;
+                      if (media != p || ended) return;
                       if(partial){ui.post(new Runnable(){public void run(){waitForDownload();}});return;}
                       ended = true;
                       playing = false;
@@ -479,8 +522,10 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
                       ui.post(
                           new Runnable() {
                             public void run() {
+                              if (!active || id != generation) return;
                               showControls();
                               play.setText("Replay");
+                              offerNext();
                             }
                           });
                     }
@@ -600,7 +645,8 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
             if (media != null && ready) {
               try {
                 position = media.getCurrentPosition();
-                duration = media.getDuration();
+                int measured = media.getDuration();
+                if (measured > 0) duration = measured;
                 resumePosition = ended ? 0 : position;
                 if (startedOnce) save(ended);
               } catch (IllegalStateException ignored) {
@@ -629,8 +675,21 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   }
 
   private void save(boolean completed) {
-    if (personal) return;
     if (owner == null || !startedOnce || duration <= 0) return;
+    if (personal) {
+      final double seconds = completed ? 0 : position / 1000.0;
+      synchronized (this) {
+        if (seconds == lastPersonalPosition) return;
+        lastPersonalPosition = seconds;
+      }
+      app.network.execute(() -> {
+        if (!app.owns(owner, ownerEpoch)) return;
+        try {
+          Api.request(owner, "/api/personal/manage", Api.object("action", "progress", "id", movie.id, "seconds", seconds));
+        } catch (java.io.IOException ignored) { /* Older servers and brief outages still allow playback. */ }
+      });
+      return;
+    }
     JSONObject update =
         Api.object(
             "progressItem",
@@ -647,6 +706,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   }
 
   private void toggle() {
+    stopNext(true);
     if (!ready) {if(waitingForData){wantPlay=true;startIfReady();}return;}
     if (playing) pausePlayback();
     else {
@@ -667,6 +727,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   }
 
   private void pausePlayback() {
+    stopNext(true);
     wantPlay = false;
     engine.post(
         new Runnable() {
@@ -710,6 +771,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   }
 
   private void seekTo(final int target) {
+    stopNext(true);
     if (!ready || duration <= 0) return;
     int limit=partial?Math.min(duration-500,(int)(playableSeconds*1000)):duration-500;
     position = Math.max(0, Math.min(limit, target));
@@ -734,6 +796,74 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     ui.removeCallbacks(hide);
     if (hidden) play.requestFocus();
     if (playing) ui.postDelayed(hide, 6000);
+  }
+
+  private void offerNext() {
+    if (personalQueue == null || personalQueue.at(personalIndex + 1) == null) return;
+    JSONObject next = personalQueue.at(personalIndex + 1);
+    stopNext(true);
+    nextPanel = new FrameLayout(this);
+    nextPanel.setPadding(dp(16), dp(12), dp(16), dp(12));
+    nextPanel.setBackgroundDrawable(Ui.shape(0xf4222027, 0));
+    nextPanel.setClickable(true);
+    LinearLayout card = Ui.column(this);
+    LinearLayout summary = Ui.row(this);
+    ImageView thumbnail = new ImageView(this);
+    thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    thumbnail.setBackgroundColor(0xff383340);
+    summary.addView(thumbnail, new LinearLayout.LayoutParams(dp(106), dp(60)));
+    app.images.load(thumbnail, owner, PersonalActivity.thumbnail(next), dp(106), dp(60));
+    LinearLayout text = Ui.column(this);
+    text.setPadding(dp(12), 0, 0, 0);
+    nextCountdown = Ui.text(this, "Up next", 13, Ui.MUTED);
+    text.addView(nextCountdown);
+    TextView name = Ui.label(this, PersonalActivity.title(next), 18);
+    Ui.ellipsis(name, 2);
+    text.addView(name);
+    summary.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+    card.addView(summary);
+    LinearLayout actions = Ui.row(this);
+    actions.setGravity(Gravity.RIGHT);
+    Button cancel = Ui.button(this, "Cancel", () -> stopNext(true));
+    Ui.addButton(actions, cancel);
+    Button playNow = Ui.primary(Ui.button(this, "Play now", () -> playNext()));
+    Ui.addButton(actions, playNow);
+    LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(-1, -2);
+    row.topMargin = dp(10);
+    card.addView(actions, row);
+    nextPanel.addView(card);
+    FrameLayout.LayoutParams box = new FrameLayout.LayoutParams(
+        Math.min(dp(360), getResources().getDisplayMetrics().widthPixels - dp(32)), -2, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+    box.rightMargin = dp(24);
+    stage.addView(nextPanel, box);
+    playNow.requestFocus();
+    if (personalQueue.autoplay) {
+      nextDeadline = SystemClock.uptimeMillis() + 5000;
+      nextTick.run();
+    }
+  }
+
+  private void stopNext(boolean dismiss) {
+    ui.removeCallbacks(nextTick);
+    nextDeadline = 0;
+    if (nextPanel == null) return;
+    if (!dismiss) {
+      nextCountdown.setText("Up next");
+      return;
+    }
+    boolean restoreFocus = nextPanel.hasFocus();
+    stage.removeView(nextPanel);
+    nextPanel = null;
+    nextCountdown = null;
+    if (active && restoreFocus && play != null) play.requestFocus();
+  }
+
+  private void playNext() {
+    if (nextPanel == null || !active || !app.owns(owner, ownerEpoch)) return;
+    stopNext(true);
+    movingToNext = true;
+    startActivity(personalQueue.intent(this, personalIndex + 1));
+    finish();
   }
 
   private void waitForDownload(){
@@ -1099,6 +1229,11 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     boolean horizontal = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
     boolean navigation = key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER;
     boolean transport = key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || key == KeyEvent.KEYCODE_SPACE;
+    if (nextPanel != null && event.getAction() == KeyEvent.ACTION_DOWN) {
+      if (key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_RIGHT) stopNext(false);
+      if (navigation || key == KeyEvent.KEYCODE_ENTER) return super.dispatchKeyEvent(event);
+      if (key != KeyEvent.KEYCODE_BACK) stopNext(true);
+    }
     if (event.getAction() == KeyEvent.ACTION_UP) {
       if (horizontal) seekGesture.release();
       if (key == revealKey) {
@@ -1156,6 +1291,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
 
   @Override
   public void onBackPressed() {
+    if (nextPanel != null) { stopNext(true); return; }
     finish();
   }
 }

@@ -23,7 +23,8 @@ def run(args):
 
 run([bt / "aapt2.exe", "link", "-I", platform, "--manifest", root / "app/src/androidTest/AndroidManifest.xml", "-o", out / "resources.apk"])
 sources = list((root / "app/src/androidTest/java").rglob("*.java"))
-run([jdk / "bin/javac.exe", "-source", "8", "-target", "8", "-encoding", "UTF-8", "-bootclasspath", platform, "-classpath", root / "build/debug/classes.jar", "-d", out / "classes"] + sources)
+boot_classpath = os.pathsep.join(map(str, [platform, bt / "core-lambda-stubs.jar"]))
+run([jdk / "bin/javac.exe", "-source", "8", "-target", "8", "-encoding", "UTF-8", "-bootclasspath", boot_classpath, "-classpath", root / "build/debug/classes.jar", "-d", out / "classes"] + sources)
 with zipfile.ZipFile(out / "classes.jar", "w") as archive:
     for file in (out / "classes").rglob("*.class"):
         archive.write(file, file.relative_to(out / "classes").as_posix())

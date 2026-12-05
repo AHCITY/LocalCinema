@@ -7,19 +7,31 @@ import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import android.widget.GridView;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.lang.reflect.Field;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import tv.localcinema.*;
 
 public final class PersonalTests extends Instrumentation {
   private String address;
+  private boolean playback;
 
-  @Override public void onCreate(Bundle args) { address = args.getString("server"); start(); }
+  @Override public void onCreate(Bundle args) {
+    address = args.getString("server");
+    playback = "true".equals(args.getString("playback"));
+    start();
+  }
 
   @Override public void onStart() {
     Bundle output = new Bundle();
@@ -44,22 +56,178 @@ public final class PersonalTests extends Instrumentation {
       picker.addDataType("*/*");
       addMonitor(picker, new ActivityResult(Activity.RESULT_OK, new Intent().setData(Uri.fromFile(image))), true);
       final View root = activity.getWindow().getDecorView();
-      final TextView upload = waitFor(root, "Upload files", true);
+      final TextView upload = waitFor(root, "Import Media", true);
+      waitFor(root, "Select Folder", true);
       runOnMainSync(new Runnable() { public void run() { upload.performClick(); } });
-      waitFor(root, "Photo   ·   " + image.getName(), false);
+      String title = image.getName().substring(0, image.getName().lastIndexOf('.'));
+      waitFor(root, title, false);
       JSONArray items = Api.request(owner, "/api/personal", null).json.getJSONArray("items");
-      boolean found = false;
+      String uploaded = "";
       for (int i = 0; i < items.length(); i++) {
         JSONObject item = items.getJSONObject(i);
-        if (item.optString("name").equals(image.getName()) && item.optLong("size") == image.length()) found = true;
+        if (item.optString("name").equals(image.getName()) && item.optLong("size") == image.length()) uploaded = item.getString("id");
       }
-      if (!found) throw new AssertionError("Original was not saved to the profile");
+      if (uploaded.isEmpty()) throw new AssertionError("Original was not saved to the profile");
+      Api.request(owner, "/api/personal/manage", Api.object("action", "rename", "id", uploaded, "title", "QA personal photo"));
+      JSONArray renamed = Api.request(owner, "/api/personal", null).json.getJSONArray("items");
+      boolean correctTitle = false;
+      for (int i = 0; i < renamed.length(); i++) {
+        JSONObject item = renamed.getJSONObject(i);
+        if (item.optString("id").equals(uploaded) && item.optString("title").equals("QA personal photo")
+            && item.optString("name").equals(image.getName())) correctTitle = true;
+      }
+      if (!correctTitle) throw new AssertionError("Renaming altered the original filename or failed");
+      Api.request(owner, "/api/personal/manage", Api.object("action", "remove", "id", uploaded));
       image.delete();
-      output.putString("stream", "PASS Android 5 picker result, streamed upload, exact file size and refreshed TV library\n");
+      String report = "PASS Android picker result, streamed upload, exact file size, refreshed TV grid, and title kept separate from file name\n";
+      if (playback) {
+        checkPlayback(owner, activity);
+        report += "PASS Shared player duration, five-second autoplay, folder boundary, and D-pad countdown cancellation\n";
+      }
+      output.putString("stream", report);
       finish(Activity.RESULT_OK, output);
     } catch (Throwable error) {
       output.putString("stream", android.util.Log.getStackTraceString(error));
       finish(Activity.RESULT_CANCELED, output);
+    }
+  }
+
+  private void checkPlayback(Api.Session owner, Activity gallery) throws Exception {
+    JSONArray fixtures = Api.request(owner, "/api/library", null).json.getJSONArray("videos");
+    String[] fixtureIds = new String[3];
+    for (int i = 0; i < fixtures.length(); i++) {
+      JSONObject fixture = fixtures.getJSONObject(i);
+      String name = fixture.optString("name");
+      for (int number = 1; number <= fixtureIds.length; number++)
+        if (name.equals("Personal QA " + number)) fixtureIds[number - 1] = fixture.getString("id");
+    }
+    String[] folders = {"Android playback test", "Android playback test", "Android other folder"};
+    String[] ids = new String[3];
+    try {
+      for (int i = 0; i < ids.length; i++) {
+        if (fixtureIds[i] == null) throw new AssertionError("Create tiny Personal QA 1–3 MP4 fixtures before testing playback");
+        ids[i] = copyFixture(owner, fixtureIds[i], "QA Playback " + (i + 1) + ".mp4", folders[i]);
+      }
+      Api.request(owner, "/api/personal/manage", Api.object("action", "autoplay", "enabled", true));
+      Api.request(owner, "/api/personal/manage", Api.object("action", "order", "folder", folders[0], "ids",
+          new JSONArray().put(ids[1]).put(ids[0])));
+      // Open a fresh gallery using the now-populated catalog.
+      runOnMainSync(() -> gallery.finish());
+      Activity current = startActivitySync(new Intent(getTargetContext(), PersonalActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+      clickGridTitle(current, "Android playback test");
+      waitFor(current.getWindow().getDecorView(), "QA Playback 2", false);
+      Thread.sleep(1800); // Allow the bounded thumbnail worker and image cache to deliver frames.
+      capture("personal-grid");
+      ActivityMonitor monitor = addMonitor(PlayerActivity.class.getName(), null, false);
+      clickGridTitle(current, "QA Playback 2");
+      Activity first = waitForMonitorWithTimeout(monitor, 15000);
+      requireVideo(first, ids[1]);
+      waitFor(first.getWindow().getDecorView(), "Play now", true);
+      // Send a D-pad navigation event through the same activity callback as the remote.
+      runOnMainSync(() -> first.dispatchKeyEvent(
+          new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_LEFT)));
+      if ((Long) field(first, "nextDeadline") != 0) throw new AssertionError("The D-pad event left the countdown active");
+      Thread.sleep(5500);
+      if (first.isFinishing()) throw new AssertionError("D-pad navigation did not cancel autoplay");
+      capture("personal-up-next");
+      TextView now = waitFor(first.getWindow().getDecorView(), "Play now", true);
+      monitor = addMonitor(PlayerActivity.class.getName(), null, false);
+      runOnMainSync(() -> now.performClick());
+      Activity second = waitForMonitorWithTimeout(monitor, 15000);
+      requireVideo(second, ids[0]);
+      waitFor(second.getWindow().getDecorView(), "Replay", true);
+      Thread.sleep(5500);
+      if (second.isFinishing() || find(second.getWindow().getDecorView(), "Play now") != null)
+        throw new AssertionError("Autoplay crossed the folder boundary");
+      runOnMainSync(() -> second.finish());
+      monitor = addMonitor(PlayerActivity.class.getName(), null, false);
+      clickGridTitle(current, "QA Playback 2");
+      Activity repeat = waitForMonitorWithTimeout(monitor, 15000);
+      requireVideo(repeat, ids[1]);
+      monitor = addMonitor(PlayerActivity.class.getName(), null, false);
+      waitFor(repeat.getWindow().getDecorView(), "Play now", true);
+      long started = SystemClock.uptimeMillis();
+      Activity autoplayed = waitForMonitorWithTimeout(monitor, 9000);
+      if (SystemClock.uptimeMillis() - started < 3500) throw new AssertionError("Autoplay advanced early");
+      requireVideo(autoplayed, ids[0]);
+      runOnMainSync(() -> autoplayed.finish());
+    } finally {
+      Api.request(owner, "/api/personal/manage", Api.object("action", "autoplay", "enabled", false));
+      for (String id : ids)
+        if (id != null) Api.request(owner, "/api/personal/manage", Api.object("action", "remove", "id", id));
+    }
+  }
+
+  private void capture(String name) throws Exception {
+    Bitmap image = getUiAutomation().takeScreenshot();
+    if (image == null) return;
+    try (FileOutputStream output = new FileOutputStream(new File(getTargetContext().getFilesDir(), name + ".png"))) {
+      image.compress(Bitmap.CompressFormat.PNG, 100, output);
+    } finally {
+      image.recycle();
+    }
+  }
+
+  private void clickGridTitle(Activity activity, String title) throws Exception {
+    View root = activity.getWindow().getDecorView();
+    TextView label = waitFor(root, title, false);
+    runOnMainSync(() -> {
+      View card = label;
+      while (card.getParent() instanceof View && !(card.getParent() instanceof GridView))
+        card = (View) card.getParent();
+      GridView grid = (GridView) card.getParent();
+      int position = grid.getPositionForView(card);
+      grid.performItemClick(card, position, grid.getItemIdAtPosition(position));
+    });
+  }
+
+  private void requireVideo(Activity player, String id) throws Exception {
+    if (player == null || !id.equals(player.getIntent().getStringExtra("id")))
+      throw new AssertionError("Player opened the wrong media");
+    long deadline = SystemClock.uptimeMillis() + 25000;
+    do {
+      if ((Boolean) field(player, "ready") && ((Integer) field(player, "duration")) > 0) return;
+      Thread.sleep(150);
+    } while (SystemClock.uptimeMillis() < deadline);
+    throw new AssertionError("The native player did not obtain a valid duration");
+  }
+
+  private Object field(Object owner, String name) throws Exception {
+    Field field = owner.getClass().getDeclaredField(name);
+    field.setAccessible(true);
+    return field.get(owner);
+  }
+
+  private HttpURLConnection connect(Api.Session owner, String path) throws Exception {
+    HttpURLConnection connection = (HttpURLConnection) new URL(owner.base + path).openConnection(Proxy.NO_PROXY);
+    connection.setConnectTimeout(4000);
+    connection.setReadTimeout(12000);
+    connection.setRequestProperty("Cookie", owner.cookie);
+    connection.setRequestProperty("X-Profile-ID", owner.profileId);
+    return connection;
+  }
+
+  private String copyFixture(Api.Session owner, String fixture, String name, String folder) throws Exception {
+    HttpURLConnection source = connect(owner, "/media/" + fixture);
+    byte[] fixtureBytes;
+    try {
+      fixtureBytes = Api.read(source.getInputStream(), 1024 * 1024); // Synthetic fixtures only.
+    } finally {
+      source.disconnect();
+    }
+    HttpURLConnection upload = connect(owner, "/api/personal?name=" + Uri.encode(name) + "&folder=" + Uri.encode(folder));
+    try {
+      upload.setRequestMethod("POST");
+      upload.setDoOutput(true);
+      upload.setRequestProperty("Content-Type", "video/mp4");
+      upload.setFixedLengthStreamingMode(fixtureBytes.length);
+      try (OutputStream output = upload.getOutputStream()) {
+        output.write(fixtureBytes);
+      }
+      String response = new String(Api.read(upload.getInputStream(), 1048576), "UTF-8");
+      return new JSONObject(response).getString("id");
+    } finally {
+      upload.disconnect();
     }
   }
 

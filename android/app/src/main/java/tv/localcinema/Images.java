@@ -68,7 +68,8 @@ public final class Images {
       target.setTag("");
       return;
     }
-    final String key = session.serverId + path + ":" + width + ":" + height;
+    final String originKey = session.serverId + (path.startsWith("/personal-thumb/") ? ":" + session.profileId : "") + path;
+    final String key = originKey + ":" + width + ":" + height;
     target.setTag(key);
     Bitmap cached = cache.get(key);
     if (cached != null) {
@@ -98,15 +99,13 @@ public final class Images {
               String diskKey =
                   hex(
                       MessageDigest.getInstance("SHA-256")
-                          .digest((session.serverId + path).getBytes("UTF-8")));
+                          .digest(originKey.getBytes("UTF-8")));
               File file = new File(directory, diskKey);
               if (!file.exists()) {
-                HttpURLConnection c =
-                    (HttpURLConnection) new URL(session.base + path).openConnection();
+                HttpURLConnection c = Api.open(session, path);
                 c.setConnectTimeout(3500);
                 c.setReadTimeout(5000);
                 c.setInstanceFollowRedirects(false);
-                c.setRequestProperty("Cookie", session.cookie);
                 File temp = File.createTempFile("art", ".tmp", directory);
                 try {
                   if (c.getResponseCode() != 200) return;

@@ -26,6 +26,14 @@ for name, size in [('Wide','960x540'), ('Classic','640x480'), ('Portrait','360x6
     path = media / (name + '.mp4')
     if not path.exists():
         subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i',f'testsrc2=size={size}:rate=12','-f','lavfi','-i','sine=frequency=220:sample_rate=44100,volume=0.01','-t','120','-c:v','libx264','-preset','ultrafast','-crf','35','-g','12','-keyint_min','12','-sc_threshold','0','-pix_fmt','yuv420p','-c:a','aac','-b:a','64k','-shortest','-movflags','+faststart',str(path)], check=True)
+if os.getenv('LC_QA_ANDROID_PERSONAL') == '1':
+    for number, filter_name in enumerate(('smptebars', 'testsrc2', 'smptehdbars'), 1):
+        path = media / f'Personal QA {number}.mp4'
+        if not path.exists():
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', f'{filter_name}=size=320x180:rate=12',
+                            '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-t', '6', '-c:a', 'aac',
+                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '12', '-movflags', '+faststart',
+                            str(path)], check=True)
 profiles = []
 for index, name in enumerate(['QA Amber','QA Blue','QA Coral']):
     salt = bytes([index+1])*16

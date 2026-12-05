@@ -55,7 +55,10 @@ def build():
     sources = list((ROOT / "app/src/main/java").rglob("*.java")) + list((out / "gen").rglob("*.java"))
     source_list = out / "sources.txt"
     source_list.write_text("\n".join('"' + p.as_posix() + '"' for p in sources), encoding="utf-8")
-    run([javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-bootclasspath", platform, "-d", out / "classes", "@" + str(source_list)])
+    # Match the SDK's Java 8 compile classpath. D8 rewrites lambdas for old Android;
+    # the stubs themselves are compile-only and are never included in the APK.
+    boot_classpath = os.pathsep.join(map(str, [platform, bt / "core-lambda-stubs.jar"]))
+    run([javac, "-encoding", "UTF-8", "-source", "8", "-target", "8", "-bootclasspath", boot_classpath, "-d", out / "classes", "@" + str(source_list)])
     classes = out / "classes.jar"
     with zipfile.ZipFile(classes, "w") as jar:
         for file in (out / "classes").rglob("*.class"):

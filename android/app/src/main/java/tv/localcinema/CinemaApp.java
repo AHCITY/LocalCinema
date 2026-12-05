@@ -13,6 +13,7 @@ public final class CinemaApp extends Application {
   public volatile Api.Session session;
   public volatile int epoch;
   public Images images;
+  PersonalQueue personalQueue;
   public SharedPreferences store;
   public volatile JSONObject preferences = new JSONObject();
   public final List<Movie> movies = new ArrayList<Movie>();
@@ -29,6 +30,7 @@ public final class CinemaApp extends Application {
 
   public void connect(Discovery.Server server) {
     epoch++;
+    personalQueue = null;
     session = null;
     setCatalog(null);
     preferences = new JSONObject();
@@ -51,6 +53,7 @@ public final class CinemaApp extends Application {
 
   public void signIn(Api.Session value) {
     epoch++;
+    personalQueue = null;
     session = value;
     preferences = new JSONObject();
     setCatalog(null);
@@ -65,6 +68,7 @@ public final class CinemaApp extends Application {
 
   public void forget() {
     epoch++;
+    personalQueue = null;
     session = null;
     preferences = new JSONObject();
     setCatalog(null);
