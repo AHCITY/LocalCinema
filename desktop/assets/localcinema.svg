@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect x="7" y="7" width="242" height="242" rx="53" fill="#1b171e"/>
+  <path id="ticket" fill="#eb254f" d="M62 69h132q16 0 16 16v23a20 20 0 0 0 0 40v23q0 16-16 16H62q-16 0-16-16v-23a20 20 0 0 0 0-40V85q0-16 16-16Z"/>
+  <path id="play" fill="#fff4f6" d="M113 104q0-6 5-3l36 23q5 4 0 8l-36 23q-5 3-5-3Z"/>
+</svg>
