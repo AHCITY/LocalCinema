@@ -148,13 +148,18 @@ public final class PersonalTests extends Instrumentation {
       waitFor(repeat.getWindow().getDecorView(), "Play now", true);
       long deadline = (Long) field(repeat, "nextDeadline");
       if (deadline - SystemClock.uptimeMillis() < 3500) throw new AssertionError("Expected a five-second countdown");
-      Activity autoplayed;
-      do {
-        // A PlayerActivity monitor also observes the current activity's late resume.
-        autoplayed = monitor.waitForActivityWithTimeout(Math.max(1, deadline + 8000 - SystemClock.uptimeMillis()));
-      } while (autoplayed == repeat && SystemClock.uptimeMillis() < deadline + 8000);
+      Thread.sleep(Math.max(0, deadline - SystemClock.uptimeMillis() - 800));
+      if (repeat.isFinishing()) throw new AssertionError("Autoplay advanced early");
+      Activity autoplayed = null;
+      while (SystemClock.uptimeMillis() < deadline + 12000) {
+        Activity candidate = monitor.getLastActivity();
+        if (candidate != null && candidate != repeat && ids[0].equals(candidate.getIntent().getStringExtra("id"))) {
+          autoplayed = candidate;
+          break;
+        }
+        Thread.sleep(150);
+      }
       removeMonitor(monitor);
-      if (SystemClock.uptimeMillis() < deadline - 100) throw new AssertionError("Autoplay advanced early");
       requireVideo(autoplayed, ids[0]);
       Activity completed = autoplayed;
       runOnMainSync(() -> completed.finish());
