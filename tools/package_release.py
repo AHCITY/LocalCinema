@@ -8,11 +8,11 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.4.1'
+VERSION = '1.5.0'
 SERVER_FILES = (
     '.env.example', 'app.css', 'app.js', 'bootstrap.js', 'brand.png', 'compatibility.py',
     'downloads.py', 'index.html', 'lan_discovery.py', 'legacy.html', 'legacy.js',
-    'personal.html', 'personal.css', 'personal.js', 'personal_media.py',
+    'personal.html', 'personal.css', 'personal.js', 'personal-library.js', 'personal_media.py',
     'player.css', 'progressive_mp4.py', 'server.py', 'start.bat',
 )
 

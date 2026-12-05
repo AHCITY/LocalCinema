@@ -1,5 +1,14 @@
 # Changes
 
+## 1.5.0
+
+- Personal Media has an in-page gallery with folder navigation, search, import progress, context actions, duplicate detection, thumbnails and duration badges. The original files are preserved during import.
+- Personal videos use the Main Library player. Personal Media saves playback position and offers optional five-second autoplay within the current folder. The photo viewer has previous and next controls.
+- Use LocalCinema Server to link a folder on the host without copying it. The browser and Android can import folders from the viewing device where the file picker supports it.
+- Added named server discovery, server-side media ordering and a diagnostic viewer. Server shutdown leaves the separate desktop viewer running.
+- Windows uses a single App + Server, App only or Server only installer. The new cinema-ticket icon ships with Windows, Android, Android TV, Linux and the web.
+- Desktop update checks use GitHub Releases. For the current private repository and unsigned installer, downloads and installation require going through the official release page. In-app installation requires a signed installer and a pinned publisher certificate.
+
 ## 1.4.1 — 2026-12-03
 
 - Fixed manual connection and discovery in the Windows viewer. The packaged viewer now checks local HTTP servers without starting TLS and includes the runtime's certificate data for HTTPS.

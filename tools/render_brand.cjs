@@ -13,6 +13,7 @@ async function render() {
     .resize(size, size).png().toBuffer();
   const icon = await raster(master, 256);
   await fs.writeFile(path.join(assets, 'icon.png'), icon);
+  await fs.writeFile(path.join(root, 'desktop', 'ui', 'icon.png'), icon);
   await fs.writeFile(path.join(root, 'server', 'brand.png'), icon);
   const sizes = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
   const images = await Promise.all(sizes.map(size => raster(master, size)));

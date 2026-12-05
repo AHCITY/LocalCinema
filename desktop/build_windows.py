@@ -20,7 +20,7 @@ def build(kind):
             '--paths', str(HERE), '--icon', str(assets / 'icon.ico'),
             '--distpath', str(DEST), '--workpath', str(HERE / ('build/windows-' + kind)), '--specpath', str(HERE / 'build'),
             '--version-file', str(version), '--hidden-import', 'webview.platforms.edgechromium', '--hidden-import', 'webview.platforms.winforms']
-    for filename in (['client.html','client.js','style.css'] if client else ['index.html','server.js','style.css']):
+    for filename in (['client.html','client.js','update-ui.js','style.css'] if client else ['index.html','server.js','style.css']):
         args += ['--add-data', f'{HERE / "ui" / filename};ui']
     args += ['--add-data', f'{assets / "icon.png"};ui']
     # The bundled Codex Python distribution also loads its distrust list
@@ -28,6 +28,9 @@ def build(kind):
     distrust_list = Path(sysconfig.get_path('stdlib')) / 'codex-rejected-cas.pem'
     if distrust_list.is_file():
         args += ['--add-data', f'{distrust_list};.']
+    pin = HERE / 'build' / 'update-publisher.sha256'
+    if pin.is_file():
+        args += ['--add-data', f'{pin};.']
     for unused in ['PyQt5','PyQt6','PySide2','PySide6','gi','webview.platforms.android','webview.platforms.cocoa','webview.platforms.gtk','webview.platforms.qt']:
         args += ['--exclude-module', unused]
     if client:

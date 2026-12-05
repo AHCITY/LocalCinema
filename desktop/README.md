@@ -6,10 +6,10 @@ alone does not install the Python media backend or server settings.
 
 ## Install
 
-- **Windows 10 1809+ / Windows 11, x64:** choose the Client or Server Setup EXE.
-  The combined Setup also offers App, Server or Both. Python is bundled. Setup
+- **Windows 10 1809+ / Windows 11, x64:** open the LocalCinema Setup EXE and
+  select App + Server, App only or Server only. Python is bundled. Setup
   checks .NET Framework 4.8+ and WebView2 and uses signed Microsoft installers
-  only when missing. Internet may be needed; .NET can request elevation/restart.
+  only when missing. Internet may be needed and .NET can request elevation or a restart.
 - **Ubuntu 22.04 / 24.04 desktop:** extract the Ubuntu bundle and run
   `sh install.sh`. Choose App, Server or Both. `apt` handles Python, GTK3,
   WebKitGTK 4.1, GStreamer and the server's Ayatana tray integration. No global
@@ -26,6 +26,12 @@ For an existing server, select its original folder containing `.env` and
 `.media_server_data` under **Advanced library options > Profiles & saved artwork**.
 Keep the media root unchanged to retain video IDs. Stop the old server first,
 or connect the viewer directly to it. Installation does not migrate/delete data.
+The combined Windows installer preserves its selected components on upgrade.
+It detects legacy App-only and Server-only installations and uses them to
+choose the default selection. Legacy standalone programs remain registered
+for rollback. Uninstall their individual entries separately if you no longer
+need them. To change an existing combined install to fewer components, exit
+and uninstall the program first, then run Setup with the desired selection.
 
 Open **LocalCinema** on a viewing computer. It discovers or remembers the LAN
 server; manual IP/hostname entry is available. Use **Change server** or
@@ -44,6 +50,27 @@ Use Windows Apps settings or `sudo apt remove localcinema-client localcinema-ser
 to uninstall. Exit the tray app before upgrading or uninstalling it.
 
 ## Playback and optional compatibility
+
+**Personal Media** uses the same web player and the same profile session as
+the Main Library. Import copies originals into the active profile. In LocalCinema
+Server, link a folder against the relevant profile to index its files in place.
+Removing the link leaves the folder and files on disk. Configure FFmpeg and
+FFprobe in Advanced library options for generated previews and video durations.
+
+## Desktop updates
+
+The viewer and server check for stable releases on GitHub and keep working if
+the check fails. This repository is private and the app ships without an
+embedded GitHub token. Use **Open releases** and sign in with an account that
+already has access. Linux uses its distribution package installer.
+
+Builds can enable verified Windows installer downloads by bundling
+`desktop/build/update-publisher.sha256` with the SHA-256 digest of the
+publisher's Authenticode certificate. The publisher must sign installers before
+upload. The viewer validates the GitHub asset size and SHA-256 hash and checks
+the pinned certificate and Windows' Authenticode trust before launch. The same
+check runs again immediately before installation. Keep the certificate private
+key outside the repository and build output.
 
 Direct playback preserves the source. Desktop mouse double-click toggles
 fullscreen across the video surface; touch gestures and the Android APK are
