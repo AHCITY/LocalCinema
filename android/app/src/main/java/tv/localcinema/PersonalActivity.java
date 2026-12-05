@@ -421,15 +421,19 @@ public final class PersonalActivity extends Activity {
 
   private void pick() {
     if (busy) return;
-    Intent intent = new Intent(Build.VERSION.SDK_INT >= 19 ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_GET_CONTENT);
+    if (Build.VERSION.SDK_INT >= 19 && launchFilePicker(Intent.ACTION_OPEN_DOCUMENT)) return;
+    if (launchFilePicker(Intent.ACTION_GET_CONTENT)) return;
+    setStatus("This TV has no file picker. Import from a phone or browser using this profile.");
+  }
+
+  private boolean launchFilePicker(String action) {
+    Intent intent = new Intent(action);
     intent.setType("*/*");
     intent.addCategory(Intent.CATEGORY_OPENABLE);
     if (Build.VERSION.SDK_INT >= 18) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
     if (Build.VERSION.SDK_INT >= 19) intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] {"image/*", "video/*"});
-    try { startActivityForResult(intent, PICK); }
-    catch (ActivityNotFoundException error) {
-      setStatus("This TV has no file picker. Upload from a phone or computer using this profile, then Refresh.");
-    }
+    try { startActivityForResult(intent, PICK); return true; }
+    catch (ActivityNotFoundException error) { return false; }
   }
 
   private String grantKey() { return "personal:folder:" + owner.serverId + ":" + owner.profileId; }
@@ -445,7 +449,10 @@ public final class PersonalActivity extends Activity {
       return;
     }
     final String saved = app.store.getString(grantKey(), "");
-    if (saved.isEmpty()) pickFolder();
+    if (saved.isEmpty()) new CinemaDialog.Builder(this).setTitle("Folder on this device")
+        .setMessage("Select a folder to copy its photos, videos and subfolders to the server. Manage folders already on the server in LocalCinema Server.")
+        .setNegativeButton("Cancel", null)
+        .setPositiveButton("Choose folder", (dialog, item) -> pickFolder()).show();
     else new CinemaDialog.Builder(this).setTitle("Folder on this device")
         .setMessage("Folder imports copy media to the server. Choose server folders in LocalCinema Server.")
         .setItems(new String[] {"Import saved folder again", "Choose a different folder", "Forget saved folder"},
@@ -481,12 +488,11 @@ public final class PersonalActivity extends Activity {
 
   private void importFolder(Uri tree) {
     prepareTransfer("Reading selected folder…");
-    final String destination = folder;
     worker.execute(() -> {
       transferThread = Thread.currentThread();
       try {
         if (cancelled || !current()) { finishTransfer("Import cancelled.", false); return; }
-        List<PersonalFolder.File> files = PersonalFolder.collect(getContentResolver(), tree, destination);
+        List<PersonalFolder.File> files = PersonalFolder.collect(getContentResolver(), tree, "");
         if (files.isEmpty()) { finishTransfer("No supported photos or videos found.", false); return; }
         transfer(files);
       } catch (Exception failure) {

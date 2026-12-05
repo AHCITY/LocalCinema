@@ -31,8 +31,10 @@ if os.getenv('LC_QA_ANDROID_PERSONAL') == '1':
         path = media / f'Personal QA {number}.mp4'
         if not path.exists():
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', f'{filter_name}=size=320x180:rate=12',
-                            '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo', '-t', '6', '-c:a', 'aac',
-                            '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '12', '-movflags', '+faststart',
+                            '-f', 'lavfi', '-i', f'sine=frequency={220 + number}:sample_rate=44100,volume=0.01',
+                            '-t', '6', '-c:a', 'aac', '-b:a', '64k', '-shortest',
+                            '-c:v', 'libx264', '-preset', 'ultrafast', '-profile:v', 'baseline', '-crf', '35',
+                            '-pix_fmt', 'yuv420p', '-g', '12', '-keyint_min', '12', '-sc_threshold', '0', '-movflags', '+faststart',
                             str(path)], check=True)
 profiles = []
 for index, name in enumerate(['QA Amber','QA Blue','QA Coral']):

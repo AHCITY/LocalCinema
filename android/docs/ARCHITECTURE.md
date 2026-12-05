@@ -39,6 +39,18 @@ One SurfaceView and one MediaPlayer per playback Activity. Engine operations run
 
 Audio and timed-text selection are exposed when the framework reports compatible tracks. Image subtitles, ASS styling, DRM, arbitrary container support and undocumented vendor media extensions are not promised. No quality changes are made silently.
 
+## Personal Media
+
+The native gallery requests the signed-in profile's catalog, preserving folder paths and saved ordering. The existing bounded image cache loads versioned server-generated thumbnails, with a separate cache key for each profile. The photo viewer decodes one sampled image at a time. Personal videos use the same native MediaPlayer as movies. The queue captures the visible video order in the current folder. Leaving playback, changing profiles or navigating the Up next controls clears the countdown. The server stores the profile's autoplay preference and personal video position.
+
+Import Media lets a client upload selected files. Select Folder grants read access to one Android document tree on API 21 or newer. The client retains permission when the provider permits it and uses it for explicit reimports. It streams copies to the server and retains the folder hierarchy. To index originals already stored on the server, add the folder through LocalCinema Server. Android devices without a folder picker can use individual imports or import the folder from a browser. [Android Storage Access Framework](https://developer.android.com/training/data-storage/shared/documents-files)
+
+For emulator QA, set `LC_QA_ANDROID_PERSONAL=1` and `LC_QA_INSTANCE=android-personal` when launching `server/tests/run_ui_server.py` with FFmpeg on PATH. Install the app and the instrumentation APK only on the emulator. Add `-e playback true` to run playback and autoplay alongside the default picker and import coverage.
+
+```sh
+adb -s emulator-5556 shell am instrument -w -e playback true -e server http://10.0.2.2:8766 tv.localcinema.tests/tv.localcinema.tests.PersonalTests
+```
+
 ## Sources consulted
 
 - [Android TV setup and launcher declarations](https://developer.android.com/training/tv/get-started/create)
