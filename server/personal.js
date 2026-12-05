@@ -1,5 +1,14 @@
 /* ES5 entry point shared by desktop and older browsers. */
 (function () {
+  if (location.search !== '?legacy') {
+    try {
+      new Function('const x={...{a:1}}; let y=x?.a ?? 0; async function f(){await Promise.resolve(y);}');
+      if (window.fetch && window.HTMLDialogElement && Element.prototype.replaceChildren) {
+        location.replace('/#personal');
+        return;
+      }
+    } catch (ignore) {}
+  }
   function byId(id) { return document.getElementById(id); }
   var form = byId('personal-upload'), picker = byId('personal-files');
   var grid = byId('personal-grid'), preview = byId('personal-preview');

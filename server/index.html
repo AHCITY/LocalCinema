@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/app.css">
   <link rel="stylesheet" href="/player.css">
   <link rel="stylesheet" href="/personal.css">
+  <link rel="stylesheet" href="/personal.css">
 <link rel="icon" type="image/png" href="/brand.png"></head>
 <body>
   <a class="skip-link" href="#library">Skip to library</a>
@@ -18,7 +19,7 @@
   <main id="library-view">
     <section id="featured" class="featured hidden"><img id="featured-art" alt=""><div class="featured-copy"><h1 id="featured-title"></h1><p id="featured-meta"></p><p id="featured-overview"></p><div class="featured-actions"><button id="featured-play" class="primary-button">▶&nbsp; Play</button><button id="featured-details" class="secondary-button">ⓘ&nbsp; More info</button></div></div></section>
     <section id="recent-section" class="recent-section hidden"><h2>Continue watching</h2><div id="recent-grid" class="recent-grid"></div></section>
-    <section id="library" class="library-heading" aria-labelledby="library-title" tabindex="-1"><div class="library-title"><h2 id="library-title">Library</h2><span id="results-count" role="status"></span></div><div class="library-tools"><div class="library-filters" role="group" aria-label="Filter library"><button type="button" data-library-filter="all" aria-pressed="true">All titles</button><button type="button" data-library-filter="movie" aria-pressed="false">Movies</button><button type="button" data-library-filter="tv" aria-pressed="false">Series</button></div><label class="sort-label"><span>Sort by</span><select id="sort"><option value="name">Title</option><option value="added">Recently added</option><option value="size">File size</option></select></label></div></section>
+    <section id="library" class="library-heading" aria-labelledby="library-title" tabindex="-1"><div class="library-title"><h2 id="library-title">Library</h2><span id="results-count" role="status"></span></div><div class="library-tools"><div class="library-filters" role="group" aria-label="Filter library"><button type="button" data-library-filter="all" aria-pressed="true">All titles</button><button type="button" data-library-filter="movie" aria-pressed="false">Movies</button><button type="button" data-library-filter="tv" aria-pressed="false">Series</button></div><label class="sort-label"><span>Sort by</span><select id="sort"><option value="sequence">Library order</option><option value="name">Title</option><option value="added">Recently added</option><option value="size">File size</option></select></label></div></section>
     <section id="status" class="status" role="status" aria-live="polite">Finding your films…</section>
     <section id="grid" class="grid" aria-label="Videos"></section>
     <div id="library-more" class="library-more hidden"><button type="button" class="secondary-button" id="show-more">Show more titles</button></div>
@@ -30,6 +31,60 @@
   <dialog id="art-dialog" class="details-dialog art-dialog" aria-labelledby="art-title"><button id="art-close" class="dialog-close" aria-label="Close">×</button><div class="art-dialog-content"><span class="eyebrow">ARTWORK &amp; MOVIE DETAILS</span><h2 id="art-title">Update artwork</h2><p id="art-description" class="dialog-copy"></p><div class="tmdb-search-row"><input id="tmdb-query" type="search" aria-label="Search movie or series titles" placeholder="Search movie or series titles" autocomplete="off"><button id="tmdb-search" class="primary-button">Search TMDB</button></div><div id="tmdb-status" class="dialog-status" role="status"></div><div id="tmdb-results" class="tmdb-results"></div><button id="tmdb-refresh" class="text-button">Refresh search results</button><div class="art-upload"><button type="button" class="secondary-button" id="poster-choose">Choose an image</button><input id="poster-upload" type="file" accept="image/jpeg,image/png,image/webp" hidden><span>JPG, PNG or WebP · up to 8 MB</span></div><div id="poster-preview" class="poster-preview hidden"><img id="poster-preview-image" alt="Poster preview"><div><span>Preview</span><button id="poster-save" class="primary-button">Save poster</button></div></div><button id="poster-reset" class="text-button">Reset to detected artwork</button></div></dialog>
   <div id="toast" class="toast" role="status"></div>
   <dialog id="profile-gate" class="profile-gate" aria-labelledby="profile-heading"><div class="profile-panel"><div class="profile-panel-brand"><img class="brand-mark" src="/brand.png" alt=""><span>local<span class="brand-light">cinema</span></span><button id="profile-close" class="profile-close" aria-label="Close profile selector">×</button></div><h2 id="profile-heading">Who's watching?</h2><p id="profile-description">Choose a profile to continue.</p><div id="profile-list" class="profile-list"></div><form id="profile-form" class="profile-form hidden"><label>Profile name<input id="profile-name-input" maxlength="24" autocomplete="off" required></label><div id="avatar-picker" class="avatar-picker" aria-label="Choose a profile avatar"></div><input id="profile-avatar-input" type="hidden" value="fox"><label>Profile PIN<input id="profile-pin-input" type="password" inputmode="numeric" pattern="[0-9]{4,12}" maxlength="12" autocomplete="off" placeholder="4–12 digits" required></label><div class="profile-form-actions"><button type="button" id="profile-back" class="secondary-button">Back</button><button type="submit" id="profile-submit" class="primary-button">Continue</button></div><p id="profile-error" class="profile-error" role="alert"></p></form><button id="profile-add" class="profile-add">＋&nbsp; Add profile</button><p class="profile-note">Profiles keep watch progress separate on this server.</p></div></dialog>
+  <template id="personal-library-template">
+    <section class="personal-shelf" id="personal-library" hidden aria-labelledby="personal-title">
+      <header class="personal-masthead">
+        <div><h1 id="personal-title" tabindex="-1">Personal Media</h1><p>Photos and videos in your profile.</p></div>
+        <div class="personal-tools" id="personal-tools" hidden>
+          <button class="primary-button" id="personal-import" type="button">Import Media</button>
+          <button class="secondary-button" id="personal-select-folder" type="button">Select Folder</button>
+          <input id="personal-files" type="file" accept="image/*,video/*,.mkv,.heic,.heif,.avi,.m4v,.wmv,.ts" multiple hidden>
+          <input id="personal-folder-picker" type="file" webkitdirectory multiple hidden>
+        </div>
+      </header>
+      <div id="personal-transfer" class="personal-transfer" hidden>
+        <div><p id="personal-transfer-text" role="status"></p><progress id="personal-transfer-progress" max="100" value="0" aria-label="Import progress"></progress></div>
+        <button id="personal-transfer-cancel" class="secondary-button" type="button">Cancel</button>
+      </div>
+      <div class="personal-filters" id="personal-filters" hidden>
+        <nav id="personal-crumbs" aria-label="Personal media folders"></nav>
+        <div class="personal-tools">
+          <input id="personal-search" type="search" placeholder="Search this folder" aria-label="Search this folder" autocomplete="off">
+          <select id="personal-order" aria-label="Sort media"><option value="sequence">Library order</option><option value="name">Name</option><option value="latest">Newest first</option></select>
+          <button id="personal-refresh" class="secondary-button" type="button">Refresh</button>
+        </div>
+      </div>
+      <p id="personal-notice" class="personal-notice" role="status"></p>
+      <div id="personal-folders" class="personal-folders"></div>
+      <div id="personal-cards" class="personal-cards" aria-label="Personal media files"></div>
+      <div class="personal-more"><button id="personal-next-page" class="secondary-button" type="button" hidden>Show more</button></div>
+      <footer class="personal-options" id="personal-options" hidden><label><input id="personal-autoplay" type="checkbox"> Autoplay next video</label></footer>
+    </section>
+    <dialog id="personal-folder-dialog" class="details-dialog personal-dialog" aria-labelledby="personal-folder-title">
+      <h2 id="personal-folder-title">Select a folder</h2>
+      <p>Import copies from this device, including media in subfolders. To link a folder already on the server, open the LocalCinema Server app.</p>
+      <div class="personal-dialog-actions"><button type="button" class="secondary-button" id="personal-folder-cancel">Cancel</button><button type="button" class="primary-button" id="personal-folder-choose">Choose folder on this device</button></div>
+    </dialog>
+    <dialog id="personal-item-dialog" class="details-dialog personal-dialog" aria-labelledby="personal-item-title">
+      <h2 id="personal-item-title"></h2><p id="personal-item-file"></p>
+      <form id="personal-rename-form"><label for="personal-item-name">Display title</label><input id="personal-item-name" maxlength="180" autocomplete="off" required><p id="personal-item-error" role="alert"></p>
+        <div class="personal-dialog-actions"><button type="button" class="secondary-button" id="personal-item-close">Close</button><button type="submit" class="primary-button">Save title</button></div>
+      </form>
+      <div class="personal-dialog-actions personal-item-secondary"><a id="personal-item-download" class="secondary-button">Download original</a><button id="personal-item-remove" type="button" class="secondary-button">Remove from library</button></div>
+    </dialog>
+    <dialog id="personal-photo-dialog" class="personal-photo-view" aria-labelledby="personal-photo-title">
+      <header><h2 id="personal-photo-title"></h2><button class="secondary-button" id="personal-photo-close" type="button">Close</button></header>
+      <img id="personal-photo" alt=""><p id="personal-photo-error" role="alert" hidden>This photo cannot be displayed here. You can download its original file.</p>
+      <footer><button class="secondary-button" id="personal-photo-previous" type="button">Previous</button><span id="personal-photo-position"></span><button class="secondary-button" id="personal-photo-next" type="button">Next</button></footer>
+    </dialog>
+  </template>
+  <template id="personal-next-template">
+    <section id="personal-next-video" class="personal-next-video" aria-labelledby="personal-next-heading" hidden>
+      <img id="personal-next-art" alt="" hidden>
+      <div><p id="personal-next-heading"></p><strong id="personal-next-title"></strong><div class="personal-tools"><button id="personal-play-next" class="primary-button" type="button">Play now</button><button id="personal-cancel-next" class="secondary-button" type="button">Cancel</button></div></div>
+    </section>
+  </template>
+  <script src="/personal-library.js" defer></script>
   <script src="/bootstrap.js" defer></script>
 </body>
 </html>

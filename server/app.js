@@ -15,6 +15,16 @@
   let selectedArtworkItem = null, posterPreviewUrl = '', metadataEnriching = new Set();
   let browseReturnScroll=0, resizeTimer=0, volumeSaveTimer=0, artworkTimer=0, controlsTimer=0, preferencesQueue=Promise.resolve();
   let browseReturnFocus = null, searchTimer = 0;
+  let personalView = false, personalQueue = [], personalReturnFocus = null, personalScroll = 0, mainScroll = 0;
+  let libraryLoaded = false;
+  $('#library-view').after($('#personal-library-template').content);
+  $('#video-wrap').append($('#personal-next-template').content);
+  const personal = window.LocalCinemaPersonal({
+    view: () => personalView && !active,
+    player,
+    playVideo: (item, queue) => openVideo(item.id, false, item, queue),
+    onProfileLost: () => { if (currentProfile) invalidateProfile(); },
+  });
   const requestedPlayer=new URLSearchParams(location.search).get('player');
   const fmtSize = n => n < 1024 ** 3 ? `${(n / 1024 ** 2).toFixed(0)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -157,6 +167,7 @@
     const profileId=currentProfile?.id, epoch=profileEpoch, id=active.id;
     const current=downloadWaiting?downloadPosition:video.currentTime;
     const position=finished||playbackEnded||current<=2?0:current;
+    if(active.personal)return personal.progress(id, position);
     if(position)progress[id]=position;else delete progress[id];
     recent[id]=Date.now()/1000;
     if(Number.isFinite(video.duration)&&video.duration>0)durations[id]=video.duration;
@@ -186,7 +197,7 @@
     });
     preferencesQueue=pending;return pending;
   }
-  function invalidateProfile(){clearTimeout(volumeSaveTimer);profileEpoch++;currentProfile=null;progress={};recent={};durations={};profileSettings={volume:1,fitMode:'auto'};profileStorageSupported=false;active=null;video.pause();video.removeAttribute('src');video.load();player.classList.add('hidden');document.body.classList.remove('watching');$('#library-view').classList.remove('hidden');updateProfileButton();render();showGate('select');notify('Your profile changed in another tab. Choose a profile to continue.');}
+  function invalidateProfile(){clearTimeout(volumeSaveTimer);profileEpoch++;currentProfile=null;libraryLoaded=false;personal.setOwner(null);progress={};recent={};durations={};profileSettings={volume:1,fitMode:'auto'};profileStorageSupported=false;active=null;video.pause();video.removeAttribute('src');video.load();player.classList.add('hidden');document.body.classList.remove('watching');topbar.removeAttribute('inert');updateView();updateProfileButton();render();showGate('select');notify('Your profile changed in another tab. Choose a profile to continue.');}
 
   function installVideoJs10DisplayMenu(skin) {
     const root=skin.shadowRoot;
@@ -257,7 +268,8 @@
       const r=await fetch('/api/profiles',{cache:'no-store'}); const data=await r.json(); profiles=data.profiles||[];
       currentProfile=profiles.find(p=>p.id===data.currentId)||null;
       if(!currentProfile) { updateProfileButton(); showGate('select',profiles.length===0); return; }
-      profileEpoch++; progress={};recent={};durations={};profileSettings={volume:1,fitMode:'auto'};videoFitMode='auto';updateProfileButton(); await loadPreferences(); await scan();
+      profileEpoch++; progress={};recent={};durations={};profileSettings={volume:1,fitMode:'auto'};videoFitMode='auto';updateProfileButton();
+      personal.setOwner(currentProfile.id); await loadPreferences(); await loadActiveLibrary();
     } catch (_) { status.classList.remove('hidden'); status.classList.add('error'); status.textContent='The profile service could not be reached. Restart the server and refresh this page.'; }
   }
 
@@ -279,7 +291,8 @@
       if(!r.ok) throw new Error(data.error||'Could not open this profile.');
       currentProfile={id:data.id,name:data.name,avatar:data.avatar||payload.avatar||'fox'};
       const list=await fetch('/api/profiles',{cache:'no-store'}).then(x=>x.json()); profiles=list.profiles||[];
-      profileEpoch++; progress={};recent={};durations={};profileSettings={volume:1,fitMode:'auto'};videoFitMode='auto';updateProfileButton(); gate.close(); await loadPreferences(); await scan();
+      profileEpoch++; progress={};recent={};durations={};profileSettings={volume:1,fitMode:'auto'};videoFitMode='auto';updateProfileButton(); gate.close();
+      libraryLoaded=false;personal.setOwner(currentProfile.id); await loadPreferences(); await loadActiveLibrary();
     } catch(error) { $('#profile-error').textContent=error.message; }
     finally { button.disabled=false; }
   }
@@ -293,7 +306,9 @@
     });
     if(sort.value==='added') list.sort((a,b)=>b.modified-a.modified);
     else if(sort.value==='size') list.sort((a,b)=>b.size-a.size);
-    else list.sort((a,b)=>titleOrder.compare(displayTitle(a),displayTitle(b)));
+    else list.sort((a,b)=>(sort.value==='sequence' ?
+      (a.sequence ?? Number.MAX_SAFE_INTEGER) - (b.sequence ?? Number.MAX_SAFE_INTEGER) : 0) ||
+      titleOrder.compare(displayTitle(a),displayTitle(b)) || a.id.localeCompare(b.id));
     return list;
   }
 
@@ -385,7 +400,7 @@
       const response=await fetch('/api/library',{cache:'no-store'}); const data=await response.json();
       if(owner!==currentProfile?.id||epoch!==profileEpoch)return;
       if(!response.ok) throw new Error(data.error||'The library could not be scanned.');
-      videos=data.videos||[]; scheduleArtworkRefresh(); chooseFeatured(); $('#root-label').textContent='Local media library'; render();
+      videos=data.videos||[]; libraryLoaded=true; scheduleArtworkRefresh(); chooseFeatured(); $('#root-label').textContent='Local media library'; render();
     } catch(error) { status.classList.remove('hidden'); status.classList.add('error'); status.textContent=error.message; }
     finally { $('#refresh').disabled=false; }
   }
@@ -565,28 +580,68 @@
     $('#featured-play').onclick=()=>openVideo(item.id); $('#featured-details').onclick=()=>openDetails(item.id); featured.classList.remove('hidden');
   }
 
-  function openVideo(key,restoreHistory=false) {
+  function updateView() {
+    $('#library-view').hidden = personalView;
+    $('#personal-library').hidden = !personalView || Boolean(active);
+    const link = $('.personal-nav');
+    if (personalView) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+    topbar.classList.toggle('personal-active', personalView);
+  }
+
+  async function loadActiveLibrary() {
+    if (!currentProfile) return;
+    if (personalView) return personal.enter();
+    if (!libraryLoaded) return scan();
+  }
+
+  function routeLibrary(focus = false) {
+    const next = location.hash === '#personal' || location.hash === '#personal-watch';
+    if (next === personalView) return;
+    if (personalView) {
+      personalScroll = window.scrollY;
+      personal.leave();
+    } else mainScroll = window.scrollY;
+    personalView = next;
+    updateView();
+    loadActiveLibrary();
+    if (focus) {
+      (next ? $('#personal-title') : library).focus({preventScroll: true});
+      requestAnimationFrame(() => window.scrollTo(0, next ? personalScroll : mainScroll));
+    }
+  }
+
+  function openVideo(key,restoreHistory=false,personalItem=null,queue=null,replaceHistory=false) {
     closeCardMenu();
-    const item=videos.find(v=>v.id===key); if(!item)return;
+    const item=personalItem ? {...personalItem, personal:true, path:personalItem.name, name:personalItem.title||personalItem.name} : videos.find(v=>v.id===key);
+    if(!item)return;
+    personal.cancelNext();
+    personalQueue = queue || [];
+    const position = Number(item.personal ? item.position : progress[key]) || 0;
     if(!active){
       browseReturnScroll=window.scrollY;
-      browseReturnFocus=libraryFocus(document.activeElement);
+      personalReturnFocus=item.personal ? document.activeElement : null;
+      browseReturnFocus=item.personal ? null : libraryFocus(document.activeElement);
     }
     if(restoreHistory) playerHistory=true;
-    else {history.pushState({localCinemaPlayer:key},'',`${location.pathname}${location.search}#watch`);playerHistory=true;}
-    if(active)saveProgress(true);
-    clearTimeout(downloadTimer);downloadWaiting=false;downloadEdge=-1;downloadPosition=Number(progress[key])||0;downloadWantsPlay=true;
+    else {
+      const change = replaceHistory ? 'replaceState' : 'pushState';
+      history[change]({localCinemaPlayer:key,personal:Boolean(item.personal)},'',item.personal?'#personal-watch':'#watch');
+      playerHistory=true;
+    }
+    if(active && !playbackEnded)saveProgress(true);
+    clearTimeout(downloadTimer);downloadWaiting=false;downloadEdge=-1;downloadPosition=position;downloadWantsPlay=true;
     $('#download-status').textContent='';$('#player-loading span:last-child').textContent='Loading video…';
     usingCompatible=false;active=item;const skinTitle=videoPlayerElement?.querySelector('video-skin')?.shadowRoot?.querySelector('.local-player-nav span');if(skinTitle)skinTitle.textContent=displayTitle(item); $('#playing-title').textContent=displayTitle(item); $('#playing-file').textContent=item.path; $('#video-error').classList.add('hidden');
-    $('#library-view').classList.add('hidden'); player.classList.remove('hidden'); document.body.classList.add('watching'); video.dataset.lastSave='0'; lastProgressSave=0; playbackEnded=false;
+    $('#library-view').classList.add('hidden'); updateView(); player.classList.remove('hidden'); document.body.classList.add('watching'); video.dataset.lastSave='0'; lastProgressSave=0; playbackEnded=false;
     topbar.setAttribute('inert','');
     player.focus({preventScroll:true});
     $('#player-loading').classList.remove('hidden');
-    resumeRestore={id:key,time:Number(progress[key])||0};
+    resumeRestore={id:key,time:position};
     suppressVolumeSave=true;video.muted=false;video.playbackRate=1;video.volume=profileSettings.volume;setTimeout(()=>{suppressVolumeSave=false;},0);
     video.controls=!videojsPlayer;
     if(partialVideo()&&!item.download.ready){downloadWaiting=true;video.removeAttribute('src');video.load();$('#player-loading span:last-child').textContent=item.download.message||'Video not ready for playback yet';}
-    else {video.src=`/media/${encodeURIComponent(key)}`; video.load();}
+    else {video.src=item.personal ? personal.original(item) : `/media/${encodeURIComponent(key)}`; video.load();}
     startDownloadPolling();
     syncViewport();updatePortraitHint();tryLockLandscape();
     video.play().catch(()=>{});
@@ -633,7 +688,10 @@
       code===3||code===4?'This device cannot decode this file’s video or audio codec. LocalCinema keeps the original file unchanged; try an MP4 encoded with H.264 video and AAC audio, or play it on another device.':
       'Playback could not start. Check that the media file is available and try again.';
     const box=$('#video-error');box.textContent=message;box.classList.remove('hidden');
-    if((code===3||code===4)&&!usingCompatible){const key=active.id,epoch=profileEpoch;fetch('/api/compatibility/'+key,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(state=>{
+    if(active.personal){
+      const link=document.createElement('a'); link.className='secondary-button'; link.href=personal.original(active)+'?download=1';
+      link.textContent='Download original'; box.append(document.createElement('br'),link);
+    } else if((code===3||code===4)&&!usingCompatible){const key=active.id,epoch=profileEpoch;fetch('/api/compatibility/'+key,{cache:'no-store'}).then(r=>r.ok?r.json():null).then(state=>{
       if(!state?.ready||active?.id!==key||epoch!==profileEpoch||usingCompatible)return;
       const button=document.createElement('button');button.className='secondary-button';button.textContent='Use compatible copy';button.onclick=()=>{if(active?.id!==key)return;usingCompatible=true;resumeRestore={id:key,time:video.currentTime||Number(progress[key])||0};box.classList.add('hidden');video.src='/media/'+key+'?compatible=1';video.load();video.play().catch(()=>{});};box.append(document.createElement('br'),button);
     }).catch(()=>{});}
@@ -645,7 +703,13 @@
     if(saved>0&&saved<video.duration){if(Math.abs(video.currentTime-saved)>2)try{video.currentTime=saved;}catch(_){} if(Math.abs(video.currentTime-saved)<=2)resumeRestore=null;}
     else resumeRestore=null;
   }
-  video.addEventListener('loadedmetadata',()=>{if(!active)return;restoreResumePosition();video.play().catch(()=>{});});
+  video.addEventListener('loadedmetadata',()=>{
+    if(!active)return;
+    if(active.personal && Number.isFinite(video.duration) && video.duration>0 && video.duration<1){
+      $('#playing-file').textContent=active.path+' · '+video.duration.toFixed(2)+' seconds';
+    }
+    restoreResumePosition();video.play().catch(()=>{});
+  });
   video.addEventListener('waiting',()=>{if(active)$('#player-loading').classList.remove('hidden');});
   video.addEventListener('playing',()=>$('#player-loading').classList.add('hidden'));
   video.addEventListener('canplay',()=>{$('#player-loading').classList.add('hidden');restoreResumePosition();});
@@ -654,6 +718,7 @@
   async function closePlayer(fromHistory=false) {
     clearTimeout(downloadTimer);
     if(!active)return;
+    personal.cancelNext();
     clearTimeout(volumeSaveTimer);clearTimeout(controlsTimer);
     const saved=saveProgress(true);saveProfileSettings({volume:video.volume});
     active=null;downloadWaiting=false;video.pause();resumeRestore=null;
@@ -661,17 +726,32 @@
     if(video.webkitDisplayingFullscreen&&video.webkitExitFullscreen)try{video.webkitExitFullscreen();}catch(_){}
     try{screen.orientation?.unlock?.();}catch(_){}
     video.removeAttribute('src');video.load();$('#player-loading').classList.add('hidden');
-    player.classList.add('hidden');document.body.classList.remove('watching');$('#library-view').classList.remove('hidden');
+    player.classList.add('hidden');document.body.classList.remove('watching');$('#library-view').classList.remove('hidden');updateView();
     topbar.removeAttribute('inert');
     setFallbackSettings(false);
     if(playerHistory&&!fromHistory){playerHistory=false;history.back();}else if(fromHistory)playerHistory=false;
     render();
     const control=browseReturnFocus && $(browseReturnFocus);
-    (control?.getClientRects().length ? control : library).focus({preventScroll:true});
+    const target=personalView ? personalReturnFocus : control;
+    (target?.getClientRects().length ? target : personalView ? $('#personal-title') : library).focus({preventScroll:true});
     requestAnimationFrame(()=>window.scrollTo({top:browseReturnScroll,behavior:'auto'}));
     await saved;
   }
-  window.addEventListener('popstate',event=>{if(active&&!event.state?.localCinemaPlayer)closePlayer(true);else if(!active&&event.state?.localCinemaPlayer)openVideo(event.state.localCinemaPlayer,true);});
+  window.addEventListener('popstate',async event=>{
+    if(active&&!event.state?.localCinemaPlayer)await closePlayer(true);
+    routeLibrary(true);
+    if(!active&&event.state?.localCinemaPlayer){
+      const id = event.state.localCinemaPlayer;
+      const item = event.state.personal ? personal.find(id) : null;
+      if(!event.state.personal || item)openVideo(id,true,item,item ? personal.queue() : null);
+    }
+  });
+  window.addEventListener('hashchange',()=>{ if(!active)routeLibrary(true); });
+  $('.personal-nav').setAttribute('href','#personal');
+  $('.nav-current').addEventListener('click',event=>{
+    if(!personalView||active||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();history.pushState(null,'',location.pathname+location.search);routeLibrary(true);
+  });
   async function toggleFullscreen() {
     const target=player;
     try {
@@ -749,7 +829,15 @@
   grid.addEventListener('click',event=>{const play=event.target.closest('[data-play]'),menu=event.target.closest('[data-menu]'),details=event.target.closest('[data-details]');if(play)openVideo(play.dataset.play);else if(menu)showMenu(menu.dataset.menu,menu);else if(details)openDetails(details.dataset.details);else if(!event.target.closest('.card-menu'))closeCardMenu();});
   video.addEventListener('timeupdate',()=>{if(video.currentTime-Number(video.dataset.lastSave||0)>30){video.dataset.lastSave=video.currentTime;saveProgress();}});
   video.addEventListener('pause',()=>{if(!playbackEnded)saveProgress(true);});
-  video.addEventListener('ended',async()=>{if(waitForDownload())return;playbackEnded=true;await saveProgress(true,true);render();});
+  video.addEventListener('ended',async()=>{
+    if(waitForDownload())return;
+    playbackEnded=true;
+    const completed=active;
+    if(completed?.personal)personal.nextVideo(completed,personalQueue,(item,queue)=>openVideo(item.id,false,item,queue,true));
+    await saveProgress(true,true);
+    if(!completed?.personal)render();
+  });
+  video.addEventListener('play',()=>personal.cancelNext());
   player.addEventListener('dblclick',event=>{
     if(playerMode==='videojs10'||event.button!==0)return;
     if(event.composedPath().some(node=>node?.matches?.('button,input,select,textarea,a,[role="button"],[role="slider"],.vjs-control-bar,.media-menu-popup')))return;
@@ -777,7 +865,7 @@
   document.addEventListener('keydown',event=>{
     if(event.defaultPrevented)return;
     if(event.key==='/'&&!active&&!document.querySelector('dialog[open]')
-      &&!event.target.closest('input,textarea,select,[contenteditable]')&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();search.focus();}
+      &&!event.target.closest('input,textarea,select,[contenteditable]')&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();(personalView ? $('#personal-search') : search).focus();}
     if(!active)return;
     if(event.key==='Escape'&&!document.fullscreenElement&&!video.webkitDisplayingFullscreen){
       event.preventDefault();
@@ -795,6 +883,8 @@
   player.addEventListener('pointermove',revealPlayerNavigation);player.addEventListener('pointerdown',revealPlayerNavigation);player.addEventListener('keydown',revealPlayerNavigation);video.addEventListener('pause',revealPlayerNavigation);
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&active){saveProgress(true);saveProfileSettings({volume:video.volume});}});
   window.addEventListener('pagehide',()=>{if(active){saveProgress(true);saveProfileSettings({volume:video.volume});}});
+  personal.setOwner(null);
+  routeLibrary();
   initializeProfiles();
   function clockTime(seconds) { const n=Math.max(0,Math.floor(Number(seconds)||0)); return `${Math.floor(n/60)}:${String(n%60).padStart(2,'0')}`; }
 })();
