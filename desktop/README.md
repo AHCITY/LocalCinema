@@ -140,3 +140,4 @@ Official repair installers: [WebView2](https://go.microsoft.com/fwlink/p/?LinkId
 Required VC runtime DLLs are included; no extra VC/DirectX installer is needed.
 LocalCinema binaries are unsigned and may trigger SmartScreen. Missing-prerequisite
 installation and playback on every clean Windows image are not certified.
+For a private repository, administrators can provide a read-only GitHub Contents token through the `LOCALCINEMA_RELEASE_TOKEN` environment variable. Direct Windows installation also requires the existing publisher certificate pin and a valid Authenticode signature. Otherwise the updater offers the official sign-in and manual download page.

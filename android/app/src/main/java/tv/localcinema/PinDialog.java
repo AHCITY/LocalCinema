@@ -7,7 +7,7 @@ import android.widget.*;
 import org.json.JSONObject;
 
 /** Profile unlock has only a PIN pad; profile editing is a separate action. */
-public final class PinDialog extends Dialog {
+public final class PinDialog extends RemoteDebug.PointerDialog {
   public interface Listener {
     void unlock(PinDialog dialog, String pin);
   }
@@ -16,6 +16,7 @@ public final class PinDialog extends Dialog {
   private final TextView dots, status;
   private final Listener listener;
   private boolean busy;
+  private boolean autoAttempt;
   private Button first;
 
   public PinDialog(Context c, JSONObject profile, Listener callback) {
@@ -91,14 +92,26 @@ public final class PinDialog extends Dialog {
         status.setText("Enter at least 4 digits");
         return;
       }
-      busy = true;
-      status.setTextColor(Ui.MUTED);
-      status.setText("Unlocking…");
-      listener.unlock(this, value.toString());
+      submit(false);
       return;
-    } else if (value.length() < 12) value.append(key);
+    } else if (value.length() < 12) {
+      value.append(key);
+      if (value.length() == 4) {
+        render();
+        submit(true);
+        return;
+      }
+    }
     status.setText("");
     render();
+  }
+
+  private void submit(boolean automatic) {
+    autoAttempt=automatic;
+    busy=true;
+    status.setTextColor(Ui.MUTED);
+    status.setText("Unlocking…");
+    listener.unlock(this,value.toString());
   }
 
   private void render() {
@@ -111,8 +124,15 @@ public final class PinDialog extends Dialog {
   }
 
   public void failed(String message) {
+    failed(message,false);
+  }
+
+  public void failed(String message, boolean incorrect) {
     busy = false;
-    value.setLength(0);
+    if (incorrect && autoAttempt)
+      message = "Incorrect PIN. Delete digits to retry, or finish entering a longer PIN.";
+    else value.setLength(0);
+    autoAttempt=false;
     render();
     status.setTextColor(0xffff8a90);
     status.setText(message);
@@ -121,9 +141,10 @@ public final class PinDialog extends Dialog {
 
   @Override
   public boolean dispatchKeyEvent(KeyEvent event) {
+    if(RemoteDebug.handleWindow(getWindow(),event))return true;
     int key = event.getKeyCode();
     if (key >= KeyEvent.KEYCODE_0 && key <= KeyEvent.KEYCODE_9) {
-      if (event.getAction() == KeyEvent.ACTION_DOWN)
+      if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount()==0)
         press(Integer.toString(key - KeyEvent.KEYCODE_0));
       return true;
     }

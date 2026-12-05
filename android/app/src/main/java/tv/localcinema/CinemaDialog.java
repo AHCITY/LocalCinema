@@ -9,7 +9,7 @@ import android.widget.*;
 public final class CinemaDialog {
   public static final class Builder {
     private final Context c;private String title="",message;private View view;
-    private String[] items;private int selected=-1;private boolean choice,cancelable=true;
+    private String[] items;private int selected=-1;private boolean choice,cancelable=true,compact;
     private String positive,negative,neutral;private DialogInterface.OnClickListener action,yes,no,other;
     private DialogInterface.OnCancelListener cancel;
     public Builder(Context context){c=context;}
@@ -23,11 +23,12 @@ public final class CinemaDialog {
     public Builder setNegativeButton(String s,DialogInterface.OnClickListener l){negative=s;no=l;return this;}
     public Builder setNeutralButton(String s,DialogInterface.OnClickListener l){neutral=s;other=l;return this;}
     public Builder setOnCancelListener(DialogInterface.OnCancelListener l){cancel=l;return this;}
+    public Builder compact(){compact=true;return this;}
     public Dialog show(){
-      final Dialog d=new Dialog(c);d.requestWindowFeature(Window.FEATURE_NO_TITLE);d.setCancelable(cancelable);
+      final Dialog d=new RemoteDebug.PointerDialog(c);d.requestWindowFeature(Window.FEATURE_NO_TITLE);d.setCancelable(cancelable);
       d.setOnCancelListener(cancel);LinearLayout panel=Ui.column(c);panel.setPadding(Ui.dp(c,24),Ui.dp(c,12),Ui.dp(c,24),Ui.dp(c,18));
       panel.addView(Ui.heading(c,title));ScrollView scroll=new ScrollView(c);LinearLayout body=Ui.column(c);scroll.addView(body);
-      panel.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
+      if(!compact)panel.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
       if(message!=null){TextView text=Ui.label(c,message,16);text.setPadding(0,0,0,Ui.dp(c,16));body.addView(text);}
       if(view!=null)body.addView(view);
       if(items!=null)for(int i=0;i<items.length;i++){final int at=i;
@@ -42,9 +43,15 @@ public final class CinemaDialog {
       d.setContentView(panel);Window w=d.getWindow();w.setBackgroundDrawable(Ui.shape(Ui.BG,0xff41424a));w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
       d.show();int screen=c.getResources().getDisplayMetrics().widthPixels, height=c.getResources().getDisplayMetrics().heightPixels;
       w.setFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM,WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
-      w.setLayout(Math.min(Ui.dp(c,view==null?560:680),screen-Ui.dp(c,40)),-2);
-      scroll.getLayoutParams().height=Math.min(Ui.dp(c,items==null?340:items.length*48),height-Ui.dp(c,160));
+      w.setLayout(Math.min(Ui.dp(c,compact?340:view==null?560:680),screen-Ui.dp(c,40)),-2);
+      if(!compact)scroll.getLayoutParams().height=Math.min(Ui.dp(c,items==null?340:items.length*48),height-Ui.dp(c,160));
       if(items!=null&&body.getChildCount()>0)body.getChildAt(Math.max(0,selected)).requestFocus();
+      if(compact&&buttons.getChildCount()>0)buttons.getChildAt(0).requestFocus();
+      if(c.getApplicationContext() instanceof CinemaApp &&
+          ((CinemaApp)c.getApplicationContext()).store.getBoolean("advancedEffects",false)){
+        panel.setAlpha(0.82f);
+        panel.animate().alpha(1f).setDuration(140).start();
+      }
       return d;
     }
   }

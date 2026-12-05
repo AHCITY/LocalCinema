@@ -35,6 +35,7 @@ def desktop():
         pass
     closed = threading.Event()
     updater = Updates(home, root)
+    reminded = set()
     class Api:
         def __init__(self):
             self.home_url = None
@@ -45,11 +46,19 @@ def desktop():
             self.ready.wait(5)
             if action == 'home':
                 return {'ok': True, 'url': self.home_url+'#choose'}
-            if action in ('menu_servers','menu_verify','open_local_folder'):
+            if action in ('menu_servers','menu_verify','open_local_folder','library_update'):
                 value = value if isinstance(value,dict) else {}
                 if not self.menu_key or value.get('key') != self.menu_key:
                     raise PermissionError('Use the LocalCinema viewer controls.')
                 try:
+                    if action == 'library_update':
+                        release = updater.state()['release']
+                        version = release['version'] if release else None
+                        with self.lock:
+                            remind = bool(version and version not in reminded)
+                            if value.get('ack') == version and version:
+                                reminded.add(version)
+                        return {'ok': True, 'version': version, 'remind': remind, 'url': self.home_url+'#updates'}
                     last = config.get('lastServer') or {}
                     if action == 'menu_servers':
                         return {'ok': True, 'servers': [row for row in discover(last or None) if row['id'] != last.get('id')]}

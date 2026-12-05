@@ -54,6 +54,36 @@
   panel.append(heading,message,rows,refresh,manual,close);document.body.append(panel);
   toggle.onclick=()=>{if(!panel.open){panel.showModal();find();}};
   header.append(toggle);
+  const update=make('button','Update available','icon-button');
+  update.hidden=true;
+  header.append(update);
+  const updatePrompt=make('dialog','','desktop-server-menu');
+  const updateTitle=make('strong','');
+  const updateOpen=make('button','View update','primary-button');
+  const updateLater=make('button','Later','secondary-button');
+  updatePrompt.append(updateTitle,updateOpen,updateLater);
+  document.body.append(updatePrompt);
+  updateLater.onclick=()=>updatePrompt.close();
+  update.onclick=()=>{if(!document.body.classList.contains('watching')&&!updatePrompt.open)updatePrompt.showModal();};
+  async function refreshUpdate(){
+    if(document.hidden||document.body.classList.contains('watching'))return;
+    try{
+      const info=await ask('library_update');
+      if(document.hidden||document.body.classList.contains('watching'))return;
+      update.hidden=!info.version;
+      if(!info.version)return;
+      updateTitle.textContent='LocalCinema '+info.version+' is available';
+      updateOpen.onclick=()=>location.assign(info.url);
+      if(info.remind&&!document.querySelector('dialog[open]')){
+        updatePrompt.showModal();
+        await ask('library_update',{ack:info.version});
+      }
+    }catch(_){}
+  }
+  new MutationObserver(()=>{if(document.body.classList.contains('watching')&&updatePrompt.open)updatePrompt.close();})
+    .observe(document.body,{attributes:true,attributeFilter:['class']});
+  refreshUpdate();
+  setInterval(refreshUpdate,15000);
   addEventListener('keydown',event=>{
     if(event.ctrlKey&&event.shiftKey&&event.code==='KeyS'){event.preventDefault();toggle.click();}
   });

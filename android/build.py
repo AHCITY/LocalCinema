@@ -69,6 +69,8 @@ def build():
     with zipfile.ZipFile(unsigned, "a", zipfile.ZIP_DEFLATED) as apk:
         for file in (out / "dex").glob("*.dex"):
             apk.write(file, file.name)
+        license_file = ROOT / "app/src/main/assets/LICENSE-LUCIDE.txt"
+        apk.write(license_file, "assets/" + license_file.name)
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
     aligned = dist / f"LocalCinema-TV-{mode}-unsigned.apk"

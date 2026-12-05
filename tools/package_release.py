@@ -8,7 +8,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.5.1'
+VERSION = '1.5.2'
 SERVER_FILES = (
     '.env.example', 'app.css', 'app.js', 'bootstrap.js', 'brand.png', 'compatibility.py',
     'downloads.py', 'index.html', 'lan_discovery.py', 'legacy.html', 'legacy.js',
@@ -21,7 +21,7 @@ def package(output):
     output.mkdir(parents=True, exist_ok=True)
     server = ROOT / 'server'
     files = [(server / name, name) for name in SERVER_FILES]
-    for folder in ('avatars', 'vendor/videojs/v10'):
+    for folder in ('avatars', 'vendor/videojs/v10', 'vendor/photoswipe'):
         files.extend((file, file.relative_to(server).as_posix())
                      for file in sorted((server / folder).rglob('*')) if file.is_file())
     for name in ('LICENSE', 'dist/video-js.min.css', 'dist/video.core.min.js'):

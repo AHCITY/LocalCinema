@@ -85,6 +85,18 @@ final class AppUpdates {
   boolean available(){return offer!=null;}
   boolean reminder(){return available() && !reminded && resumed;}
 
+  void checkManually(){
+    if(endpoint.isEmpty()||publicKey.isEmpty()){
+      new CinemaDialog.Builder(activity).setTitle("LocalCinema updates")
+          .setMessage("This build has no trusted update feed. Use the APK from the official LocalCinema release.")
+          .setPositiveButton("OK",null).show();
+    }else if(available())show();
+    else {
+      check();
+      android.widget.Toast.makeText(activity,"Checking for updates…",android.widget.Toast.LENGTH_SHORT).show();
+    }
+  }
+
   void resumed() {
     resumed=true;
     if(!cleaned && endpoint.isEmpty()){

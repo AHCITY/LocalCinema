@@ -8,6 +8,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
   const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
   let owner, catalog = null, folder = '', visible = [], limit = 48, transfer, loading, artTimer, transferNoticeTimer;
   let photoIndex = 0, photos = [], selected, pendingNext, countdown, failedArt = new Set();
+  let gallery, galleryLoading;
   let requestGeneration = 0;
   let browseMode = 'browse', mediaType = 'all', contextMenu, contextAnchor;
   let lastRefresh = 0;
@@ -62,6 +63,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
     cancelNext();
     closeContext();
     for (const dialog of [photo, details, removeDialog, $('#personal-folder-dialog')]) if (dialog.open) dialog.close();
+    gallery?.close();
     catalog = null;
     if(id){try{
       const pref=JSON.parse(localStorage.getItem('lc-personal-view-'+id)||'{}');
@@ -250,9 +252,67 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
     } else {
       photos = visible.filter(entry => entry.kind === 'photo' && entry.preview);
       photoIndex = photos.findIndex(entry => entry.id === item.id);
-      showPhoto();
-      if (!photo.open) photo.showModal();
+      openPhotoGallery();
     }
+  }
+
+  async function openPhotoGallery() {
+    if(gallery || galleryLoading)return;
+    const generation=requestGeneration, focus=document.activeElement;
+    const loadStyle=()=>{
+      if(document.getElementById('photoswipe-style'))return Promise.resolve();
+      const style=element('link');style.id='photoswipe-style';style.rel='stylesheet';
+      style.href='/vendor/photoswipe/photoswipe.css';
+      return new Promise((resolve,reject)=>{
+        style.onload=resolve;
+        style.onerror=()=>{style.remove();reject(Error('Photo viewer styles unavailable'));};
+        document.head.append(style);
+      });
+    };
+    galleryLoading=true;
+    try{
+      const [{default: PhotoSwipe}]=await Promise.all([import('/vendor/photoswipe/photoswipe.esm.min.js'),loadStyle()]);
+      if(generation!==requestGeneration||!view())return;
+      const effects=!document.body.classList.contains('effects-off')&&!matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const current=gallery=new PhotoSwipe({
+        dataSource:photos.map(item=>({type:'html',item})), index:photoIndex, loop:false,
+        mainClass:'lc-photo-gallery', preload:[1,1], showHideAnimationType:effects?'fade':'none',
+        showAnimationDuration:150, hideAnimationDuration:120, zoom:false, imageClickAction:false,
+        bgClickAction:false, tapAction:false, returnFocus:false, bgOpacity:1
+      });
+      current.on('contentInit',event=>{
+        const frame=element('div','lc-photo-frame');
+        const item=event.content.data.item;
+        const image=element('img');image.alt=title(item);image.decoding='async';
+        const error=element('p','','This photo could not be displayed.');error.hidden=true;
+        if(!effects)image.className='instant';
+        frame.append(image,error);image.setAttribute('src',original(item));
+        event.content.data.html=frame.outerHTML;
+      });
+      current.on('contentAppend',event=>{
+        const frame=event.content.element?.querySelector('.lc-photo-frame');
+        const image=frame?.querySelector('img');
+        if(!image)return;
+        const fail=()=>{image.hidden=true;frame.querySelector('p').hidden=false;};
+        image.addEventListener('error',fail,{once:true});
+        if(image.complete&&!image.naturalWidth)fail();
+      });
+      current.on('uiRegister',()=>{
+        current.ui.registerElement({name:'lc-title',order:2,appendTo:'bar',
+          onInit(node,pswp){const sync=()=>{node.textContent=title(pswp.getItemData(pswp.currIndex).item);};pswp.on('change',sync);}});
+        if(!document.fullscreenEnabled)return;
+        current.ui.registerElement({name:'lc-fullscreen',order:8,isButton:true,title:'Fullscreen',
+          html:'<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg>',
+          onClick(event,node,pswp){
+            const operation=document.fullscreenElement===pswp.element?document.exitFullscreen():pswp.element.requestFullscreen();
+            operation.catch(()=>{});
+          }});
+      });
+      current.on('destroy',()=>{gallery=null;if(focus?.isConnected)focus.focus({preventScroll:true});});
+      current.init();
+    }catch(_){
+      if(generation===requestGeneration&&view()){showPhoto();if(!photo.open)photo.showModal();}
+    }finally{galleryLoading=false;}
   }
 
   function showPhoto(step = 0) {
@@ -512,7 +572,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
     setOwner,
     enter() { if (!catalog) load(); else if(Date.now()-lastRefresh>12000)load(true); else refreshArt(0); },
     leave() { clearTimeout(artTimer); cancelNext(); closeContext(); },
-    refresh() { if (!document.querySelector('dialog[open]') && !document.querySelector('.personal-context') && Date.now()-lastRefresh>12000) return load(true); },
+    refresh() { if (!gallery && !document.querySelector('dialog[open]') && !document.querySelector('.personal-context') && Date.now()-lastRefresh>12000) return load(true); },
     importing() {return Boolean(transfer);},
     find(id) { return catalog?.items.find(item => item.id === id); },
     queue() { return visible.filter(item => item.kind === 'video' && item.preview); },

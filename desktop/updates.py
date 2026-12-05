@@ -55,7 +55,9 @@ def choose_release(rows, system=None, machine=None):
                     or type(size) is not int or not 0 < size <= MAX_INSTALLER):
                 continue
             notes = row.get('body')
+            asset_id = asset.get('id')
             candidates.append((version, dict(version=label, asset=name, url=url, page=page,
+                                             assetId=asset_id if type(asset_id) is int and asset_id > 0 else None,
                                              sha256=digest[7:], size=size, notes=notes[:12000] if isinstance(notes, str) else '')))
     return max(candidates, key=lambda pair: pair[0])[1] if candidates else None
 
@@ -66,7 +68,10 @@ class ReleaseRedirect(urllib.request.HTTPRedirectHandler):
         allowed = ('github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com')
         if url.scheme != 'https' or url.hostname not in allowed or url.username or url.password or url.port:
             raise OSError('Unexpected release download address.')
-        return super().redirect_request(request, fp, code, msg, headers, newurl)
+        redirected = super().redirect_request(request, fp, code, msg, headers, newurl)
+        if redirected:
+            redirected.remove_header('Authorization')
+        return redirected
 
 
 def publisher_pin(root):
@@ -103,6 +108,7 @@ class Updates:
     def __init__(self, home, root):
         self.directory = Path(home) / 'Updates'
         self.pin = publisher_pin(root)
+        self.token = os.environ.get('LOCALCINEMA_RELEASE_TOKEN', '').strip()
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.etag = ''
@@ -146,8 +152,7 @@ class Updates:
     def check(self, manual=False):
         with self.lock:
             now = time.monotonic()
-            can_refresh = manual and self.status in ('current', 'available', 'downloaded') and now - self.last_attempt >= 60
-            if self.status in ('checking', 'downloading') or (now < self.next_check and not can_refresh):
+            if self.status in ('checking', 'downloading') or (now < self.next_check and not manual):
                 return
             self.status = 'checking'
             self.message = ''
@@ -160,6 +165,8 @@ class Updates:
                    'X-GitHub-Api-Version': '2022-11-28'}
         if self.etag:
             headers['If-None-Match'] = self.etag
+        if self.token:
+            headers['Authorization'] = 'Bearer ' + self.token
         try:
             request = urllib.request.Request(API, headers=headers)
             with urllib.request.urlopen(request, timeout=10) as response:
@@ -173,7 +180,7 @@ class Updates:
                     return
                 if error.code == 404:
                     self.status = 'private'
-                    self.message = 'This GitHub repository requires sign-in. Open Releases in your browser.'
+                    self.message = 'The release feed needs GitHub repository access. Open Releases to sign in and download the setup manually.'
                     self.next_check = time.monotonic() + CHECK_INTERVAL
                     return
                 retry = self.retry_delay
@@ -233,6 +240,11 @@ class Updates:
             self.directory.mkdir(parents=True, exist_ok=True)
             opener = urllib.request.build_opener(ReleaseRedirect())
             request = urllib.request.Request(release['url'], headers={'User-Agent': 'LocalCinema/' + VERSION})
+            if self.token and release['assetId']:
+                url = 'https://api.github.com/repos/' + PROJECT + '/releases/assets/' + str(release['assetId'])
+                request = urllib.request.Request(url, headers={'User-Agent': 'LocalCinema/' + VERSION,
+                    'Accept': 'application/octet-stream'})
+                request.add_unredirected_header('Authorization', 'Bearer ' + self.token)
             total = 0
             with opener.open(request, timeout=30) as response:
                 with tempfile.NamedTemporaryFile(dir=self.directory, prefix='download-', suffix='.exe', delete=False) as target:

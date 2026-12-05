@@ -27,8 +27,9 @@ public final class UiUpgradeTests extends Instrumentation {
     final Activity main=startActivitySync(new Intent(getTargetContext(),MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     await("Who's watching?");check(app.session==null,"cold launch requires profile selection despite saved login");
     click("QA Amber");await("Enter your PIN");check(node("Profile avatar")==null,"sign-in has no avatar editing controls");check(node("Unlock")!=null,"direct numeric unlock action");capture("ui-signin");
-    for(int i=0;i<4;i++)sendKeyDownUpSync(KeyEvent.KEYCODE_0);click("Unlock");await("Incorrect PIN. Try again.");check(app.session==null,"incorrect PIN does not unlock profile");
-    for(int key:new int[]{KeyEvent.KEYCODE_1,KeyEvent.KEYCODE_2,KeyEvent.KEYCODE_3,KeyEvent.KEYCODE_4})sendKeyDownUpSync(key);click("Unlock");
+    for(int i=0;i<4;i++)sendKeyDownUpSync(KeyEvent.KEYCODE_0);await("Incorrect PIN. Delete digits to retry, or finish entering a longer PIN.");check(app.session==null,"incorrect four-digit PIN shows an error automatically");
+    for(int i=0;i<4;i++)sendKeyDownUpSync(KeyEvent.KEYCODE_DEL);
+    for(int key:new int[]{KeyEvent.KEYCODE_1,KeyEvent.KEYCODE_2,KeyEvent.KEYCODE_3,KeyEvent.KEYCODE_4})sendKeyDownUpSync(key);
     long end=System.currentTimeMillis()+20000;while((app.session==null||app.movies.isEmpty())&&System.currentTimeMillis()<end)Thread.sleep(100);
     check(app.session!=null&&app.session.profileId.equals("00000000000000000000000000000001"),"remote numeric keys unlock correct profile");
     waitForIdleSync();Thread.sleep(2500);
@@ -40,7 +41,10 @@ public final class UiUpgradeTests extends Instrumentation {
 
     ArtView art=hero(main.getWindow().getDecorView());
     check(art!=null&&art.getScaleType()==ImageView.ScaleType.CENTER_CROP&&art.getHeight()<main.getWindow().getDecorView().getHeight()*.66,"featured art leaves space for the library shelf");capture("ui-home");
-    click("Settings");await("Refresh library");check(node("Home")==null,"settings menu has a descriptive title");capture("ui-settings");sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    click("Settings");await("Refresh library");await("Advanced Effects · Off");capture("ui-settings");sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);await("Exit LocalCinema?");
+    check(node("Cancel").isFocused(),"compact exit dialog focuses Cancel");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);await("Settings");
     click("More info");await("Movie details");capture("ui-details");check(node("Options")!=null,"movie management remains connected");
     final Movie movie=(Movie)field(main,"selected");ActivityMonitor monitor=addMonitor(PlayerActivity.class.getName(),null,false);
     runOnMainSync(new Runnable(){public void run(){main.startActivity(new Intent(main,PlayerActivity.class).putExtra("id",movie.id));}});

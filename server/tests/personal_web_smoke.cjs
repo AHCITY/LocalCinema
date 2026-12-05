@@ -63,9 +63,11 @@ async function main() {
     await page.waitForFunction(() => !document.querySelector('#personal-autoplay').disabled);
     await page.screenshot({path:path.join(output,'Personal Media - Library.png')});
     await page.getByRole('button', {name:'Open Still 2', exact:true}).click();
-    await page.getByRole('button', {name:'Next', exact:true}).click();
-    await page.getByRole('dialog').getByRole('heading', {name:'Still 10', exact:true}).waitFor();
-    await page.getByRole('button', {name:'Close', exact:true}).click();
+    await page.locator('.pswp__button--arrow--next').click();
+    await page.waitForFunction(() => document.querySelector('.pswp__lc-title')?.textContent === 'Still 10');
+    await page.locator('.pswp__button--lc-fullscreen').waitFor({state:'visible'});
+    await page.screenshot({path:path.join(output,'Personal Media - Photo Viewer.png')});
+    await page.locator('.pswp__button--close').click();
     await page.getByRole('button', {name:'Open Evening screening'}).click();
     const video = page.locator('#video-wrap video');
     await page.waitForFunction(() => document.querySelector('#video-wrap video').readyState >= 2);

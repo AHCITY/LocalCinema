@@ -1,5 +1,13 @@
 # Changes
 
+## 1.5.2
+
+- Restored the original Video.js error dialog with Retry and Back to library.
+- Added a full-window PhotoSwipe viewer with fullscreen and adjacent-photo loading.
+- Personal Media reuses matching artwork and reads supported photos without FFmpeg. Video previews prefer embedded artwork when FFmpeg is available.
+- Desktop update checks retry on request, and the viewer shows update availability in the library. Direct installation requires repository access and a trusted Windows publisher certificate.
+- Android TV has a compact exit prompt, Advanced Effects, four-digit PIN auto-submit and a larger debug pointer with edge scrolling.
+
 ## 1.5.1
 
 - Personal Media supports flattened browsing and separate photo and video filters. The context menu opens beside the selected card.

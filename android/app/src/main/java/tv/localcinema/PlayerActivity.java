@@ -419,6 +419,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
   @Override
   public void onWindowFocusChanged(boolean has) {
     super.onWindowFocusChanged(has);
+    RemoteDebug.focus(getWindow(),has);
     if (has) Ui.full(this);
   }
 
@@ -1231,8 +1232,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
     }
   }
 
-  @Override
-  public boolean dispatchKeyEvent(KeyEvent event) {
+  @Override public boolean dispatchKeyEvent(KeyEvent event) {
     if(RemoteDebug.handle(this,event))return true;
     int key = event.getKeyCode();
     boolean horizontal = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;

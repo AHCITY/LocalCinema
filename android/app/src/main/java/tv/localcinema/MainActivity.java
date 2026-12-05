@@ -144,6 +144,7 @@ public final class MainActivity extends Activity {
   @Override
   public void onWindowFocusChanged(boolean focus) {
     super.onWindowFocusChanged(focus);
+    RemoteDebug.focus(getWindow(),focus);
     if (focus) Ui.full(this);
   }
 
@@ -485,7 +486,8 @@ public final class MainActivity extends Activity {
                                         error instanceof Api.Failure
                                                 && ((Api.Failure) error).status == 401
                                             ? "Incorrect PIN. Try again."
-                                            : Api.message(error));
+                                            : Api.message(error),
+                                        error instanceof Api.Failure && ((Api.Failure)error).status==401);
                                 }
                               });
                         }
@@ -1280,7 +1282,9 @@ public final class MainActivity extends Activity {
       "Refresh library",
       "Playback preferences",
       "Server connection",
-      "About LocalCinema"
+      "About LocalCinema",
+      app.store.getBoolean("advancedEffects",false) ? "Advanced Effects · On" : "Advanced Effects · Off",
+      "Check for updates"
     };
     new CinemaDialog.Builder(this)
         .setTitle("Settings · " + app.session.name)
@@ -1289,6 +1293,14 @@ public final class MainActivity extends Activity {
             new DialogInterface.OnClickListener() {
               public void onClick(DialogInterface d, int i) {
                 switch (i) {
+                  case 10:
+                    updates.checkManually();
+                    break;
+                  case 9:
+                    boolean enabled=!app.store.getBoolean("advancedEffects",false);
+                    app.store.edit().putBoolean("advancedEffects",enabled).apply();
+                    showSettings();
+                    break;
                   case 0:
                     final Api.Session old = app.session;
                     app.network.execute(
@@ -1575,6 +1587,7 @@ public final class MainActivity extends Activity {
     }
     new CinemaDialog.Builder(this)
         .setTitle("Exit LocalCinema?")
+        .compact()
         .setPositiveButton(
             "Exit",
             new DialogInterface.OnClickListener() {
@@ -1582,7 +1595,7 @@ public final class MainActivity extends Activity {
                 finish();
               }
             })
-        .setNegativeButton("Stay", null)
+        .setNegativeButton("Cancel", null)
         .show();
   }
 }

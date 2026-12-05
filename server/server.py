@@ -244,7 +244,7 @@ class Library:
         self.lock = threading.RLock()
         self.thumbnail_jobs = {}
         self.thumbnail_worker = None
-        self.ffmpeg = shutil.which("ffmpeg")
+        self.ffmpeg = personal_media.media_tool("ffmpeg")
         self.sequence = {}
         self.scan_state = "Waiting for first scan"
         self.scan_guard = threading.Lock()
@@ -441,12 +441,9 @@ def artwork_file(root: Path, item: dict) -> Path | None:
     try:
         source = (root / Path(item["path"])).resolve(strict=True)
         source.relative_to(root)
-        stem = source.with_suffix("")
-        for ext in IMAGE_TYPES:
-            path = Path(str(stem) + ext)
-            if path.is_file():
-                path.resolve(strict=True).relative_to(root)
-                return path
+        sidecar = sidecar_artwork(root, source)
+        if sidecar:
+            return sidecar
     except (OSError, ValueError):
         pass
     manual = manual_artwork(root, item, 'Thumbnails')
@@ -463,6 +460,31 @@ def artwork_file(root: Path, item: dict) -> Path | None:
                 continue
             return path
     return None
+
+
+def sidecar_artwork(root, source):
+    for ext in IMAGE_TYPES:
+        try:
+            path = source.with_suffix(ext).resolve(strict=True)
+            if path.is_relative_to(root) and path != source and path.is_file():
+                return path
+        except OSError:
+            continue
+    return None
+
+
+def personal_library_artwork(library, owner, source):
+    root = library.root
+    if source.is_relative_to(root):
+        key = stable_id(logical_name(source.relative_to(root).as_posix()))
+        item = library.get(key)
+        if item and item['absolute'] == source:
+            art = artwork_file(root, item) or preview_file(item, root)
+            if art:
+                return art
+    master = personal_media.master_settings(DATA_DIR, owner)
+    root = Path(master['path']) if master else None
+    return sidecar_artwork(root, source) if root and source.is_relative_to(root) else None
 
 
 def backdrop_file(item: dict) -> Path | None:
@@ -516,7 +538,8 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
         with self.personal_store_lock:
             store = getattr(self, 'personal_store', None)
             if store is None:
-                store = self.personal_store = personal_media.Store(DATA_DIR)
+                store = self.personal_store = personal_media.Store(DATA_DIR,
+                    library_artwork=lambda owner, path: personal_library_artwork(self.library, owner, path))
             return store
 
     def server_close(self):
@@ -687,7 +710,7 @@ class Handler(BaseHTTPRequestHandler):
             key = path.removeprefix('/personal-thumb/')
             version = urllib.parse.parse_qs(parsed.query).get('v', [None])[0]
             thumb = self.server.get_personal_store().thumbnail(profile['id'], key, version)
-            return self.serve_file(thumb, 'image/jpeg') if thumb else self.empty_not_found()
+            return self.serve_file(thumb, IMAGE_TYPES[thumb.suffix.lower()]) if thumb else self.empty_not_found()
         if path.startswith('/personal-file/'):
             if self.headers.get('X-Profile-ID', profile['id']) != profile['id']:
                 return self.empty_not_found()

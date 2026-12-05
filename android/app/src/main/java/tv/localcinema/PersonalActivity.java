@@ -235,7 +235,7 @@ public final class PersonalActivity extends Activity {
 
   static String thumbnail(JSONObject item) {
     String path = item.optString("thumbnail", "");
-    return path.matches("/personal-thumb/[a-f0-9]{32}(\\?v=[a-f0-9]{1,32}(-[a-f0-9]{1,32})?)?") ? path : "";
+    return path.matches("/personal-(thumb|file)/[a-f0-9]{32}(\\?v=[a-f0-9]{1,32}(-[a-f0-9]{1,32})?)?") ? path : "";
   }
 
   private static String leaf(String path) {
@@ -772,7 +772,7 @@ public final class PersonalActivity extends Activity {
   }
 
   private void showPhoto(List<JSONObject> photos, int start) {
-    Dialog dialog = new Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+    Dialog dialog = new RemoteDebug.PointerDialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
     photoDialog = dialog;
     LinearLayout panel = Ui.column(this);
     panel.setPadding(dp(24), dp(12), dp(24), dp(12));
@@ -886,6 +886,15 @@ public final class PersonalActivity extends Activity {
     visible = false;
     ui.removeCallbacks(pendingRefresh);
     super.onPause();
+  }
+
+  @Override public void onWindowFocusChanged(boolean focused){
+    super.onWindowFocusChanged(focused);
+    RemoteDebug.focus(getWindow(),focused);
+  }
+
+  @Override public boolean dispatchKeyEvent(KeyEvent event){
+    return RemoteDebug.handle(this,event) || super.dispatchKeyEvent(event);
   }
 
   @Override public boolean onKeyDown(int key, KeyEvent event) {

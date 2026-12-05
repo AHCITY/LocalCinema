@@ -30,6 +30,7 @@
       byId('notes').textContent = release?.notes || '';
       progress.hidden = state.status !== 'downloading';
       progress.value = state.percent;
+      byId('release').hidden = state.canDownload && Boolean(release);
       byId('download').hidden = !release || !state.canDownload || state.verified || state.status === 'downloading';
       byId('install').hidden = !state.verified;
     } catch (error) {
@@ -52,7 +53,8 @@
     };
   }
   addEventListener('pywebviewready', () => {
-    refresh();
+    if(location.hash==='#updates')toggle.click();
+    else refresh();
     setInterval(() => { if (!document.hidden && !dialog.open) refresh(); }, 30000);
   });
 })();

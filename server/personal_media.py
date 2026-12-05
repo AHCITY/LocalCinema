@@ -43,6 +43,21 @@ TOOLS = {
 INLINE = {mime for mime, _ in TOOLS.values()}
 IMPORT_LOCKS = [threading.Lock() for _ in range(16)]
 LOGGER = logging.getLogger('localcinema.personal')
+SAFE_IMAGES = {'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp'}
+
+
+def media_tool(name, path=None):
+    found = shutil.which(name, path=path)
+    if found or os.name != 'nt':
+        return found
+    locations = []
+    if local := os.environ.get('LOCALAPPDATA'):
+        locations.append(Path(local) / 'Microsoft' / 'WinGet' / 'Links')
+    if profile := os.environ.get('USERPROFILE'):
+        locations.append(Path(profile) / 'scoop' / 'apps' / 'ffmpeg' / 'current' / 'bin')
+    if program := os.environ.get('ProgramFiles'):
+        locations.extend((Path(program) / 'ffmpeg' / 'bin', Path(program) / 'WinGet' / 'Links'))
+    return next((str(candidate) for base in locations if (candidate := base / (name + '.exe')).is_file()), None)
 
 
 class UploadError(Exception):
@@ -295,10 +310,11 @@ class Owner:
 class Store:
     """One lazy worker scans selected folders and prepares each preview once."""
 
-    def __init__(self, data, ffmpeg=None, ffprobe=None, *, interval=RESCAN_SECONDS):
+    def __init__(self, data, ffmpeg=None, ffprobe=None, *, interval=RESCAN_SECONDS, library_artwork=None):
         self.data = Path(data).resolve()
-        self.ffmpeg = ffmpeg if ffmpeg is not None else shutil.which('ffmpeg')
-        self.ffprobe = ffprobe if ffprobe is not None else shutil.which('ffprobe')
+        self.ffmpeg = ffmpeg if ffmpeg is not None else media_tool('ffmpeg')
+        self.ffprobe = ffprobe if ffprobe is not None else media_tool('ffprobe')
+        self.library_artwork = library_artwork
         self.interval = interval
         self.lock = threading.RLock()
         self.condition = threading.Condition(self.lock)
@@ -380,6 +396,8 @@ class Store:
                   'duration': artwork.get('duration'), 'thumbnail': None}
         if artwork.get('thumbnail'):
             result['thumbnail'] = f'/personal-thumb/{key}?v={stamp}'
+        elif row['kind']=='photo' and Path(row['name']).suffix.lower() in SAFE_IMAGES:
+            result['thumbnail'] = f'/personal-file/{key}?v={stamp}'
         return result
 
     def _visible(self, state):
@@ -407,8 +425,10 @@ class Store:
                     folder = folder.rpartition('/')[0]
             folders.discard('')
             self.condition.notify()
-            processing = bool(self.ffmpeg or self.ffprobe) and any(
+            processing = any(
                 Path(entry[0]['name']).suffix.lower() in TOOLS and state.artwork.get(key, {}).get('stamp') != entry[2]
+                and (self.ffmpeg or self.ffprobe or entry[0]['kind']=='photo'
+                     or (self.library_artwork and entry[0]['source']=='master'))
                 for key, entry in entries.items())
             return {'items': [self._present(owner, state, key, entry) for key, entry in sorted(entries.items(), key=rank)],
                     'folders': sorted(folders, key=natural), 'master': state.master, 'indexing': not state.indexed,
@@ -455,8 +475,10 @@ class Store:
             entry = self._current(owner, key)
             if not entry or version is not None and version != entry[2]:
                 return None
-            preview = self._cache(owner) / f'{key}-{entry[2]}.jpg'
-            return preview if ordinary_file(preview) else None
+            meta = self._read_preview(owner, key, entry[2])
+            if meta.get('thumbnail'):
+                return self._cache(owner) / f'{key}-{entry[2]}{meta.get("extension", ".jpg")}'
+            return None
 
     def manage(self, owner, payload):
         if not isinstance(payload, dict):
@@ -535,7 +557,8 @@ class Store:
         with self.lock:
             state = self._owner(owner)
             stored = sum(row['size'] for row, _, _ in state.uploads.values())
-        thumbnails = sum(info.st_size for path in cache.glob('*.jpg') if (info := ordinary_file(path)))
+        thumbnails = sum(info.st_size for path in cache.glob('*')
+                         if path.suffix in SAFE_IMAGES and (info := ordinary_file(path)))
         return {'uploads': stored, 'thumbnails': thumbnails}
 
     def clear_cache(self, owner):
@@ -618,7 +641,11 @@ class Store:
         base = self._cache(owner) / f'{key}-{stamp}'
         meta = read_object(base.with_suffix('.json'))
         if meta:
-            meta['thumbnail'] = bool(meta.get('thumbnail') and ordinary_file(base.with_suffix('.jpg')))
+            extension = meta.get('extension', '.jpg')
+            meta['thumbnail'] = bool(meta.get('thumbnail') and extension in SAFE_IMAGES
+                                     and ordinary_file(base.with_suffix(extension)))
+            if not meta['thumbnail'] and meta.get('revision') != 2:
+                return {}
         return meta
 
     def _run_media_tool(self, program, args, timeout, capture=False):
@@ -668,13 +695,16 @@ class Store:
         thumbnail = False
         if self.ffmpeg:
             seek = min(12, duration * .25) if duration else 2
-            for position in ((seek, 0) if row['kind'] == 'video' else (0,)):
+            attempts = [(0, '0:v:0')]
+            if row['kind'] == 'video':
+                attempts = [(0, '0:v:disp:attached_pic'), (seek, '0:V:0'), (0, '0:V:0')]
+            for position, stream in attempts:
                 try:
                     inputs = [*options, '-i', str(path)]
                     filters = 'scale=480:270:force_original_aspect_ratio=decrease'
                     result = self._run_media_tool(
                         self.ffmpeg, ['-v', 'error', '-nostdin', '-y', '-threads', '1', '-max_pixels', '67108864',
-                                      *(['-ss', str(position)] if position else []), *inputs, '-map', '0:v:0',
+                                      *(['-ss', str(position)] if position else []), *inputs, '-map', stream,
                                       '-an', '-sn', '-dn', '-map_metadata', '-1', '-frames:v', '1',
                                       '-vf', filters, '-threads', '1', '-q:v', '5', '-f', 'image2', str(scratch)], 10)
                     if (result.returncode == 0 and (info := ordinary_file(scratch))
@@ -701,32 +731,40 @@ class Store:
         cache.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix='.preview-', dir=cache) as temporary:
             scratch = Path(temporary) / 'preview.jpg'
-            meta = self._preview(row, path, scratch)
+            art = self.library_artwork(owner, path) if self.library_artwork and row['source'] == 'master' else None
+            if row['kind'] == 'photo' and path.suffix.lower() in SAFE_IMAGES:
+                art = path
+            source = ordinary_file(art) if art else None
+            if source and 0 < source.st_size <= MAX_ARTWORK_BYTES and art.suffix.lower() in SAFE_IMAGES:
+                shutil.copyfile(art, scratch)
+                meta = {'duration': None, 'thumbnail': True, 'extension': art.suffix.lower()}
+            else:
+                meta = self._preview(row, path, scratch)
+            meta['revision'] = 2
             with self.lock:
                 state = self.owners[owner]
                 current = self._current(owner, key)
                 if self.stopping or not current or current[2] != stamp or generation != state.generation:
                     return
-                target = cache / f'{key}-{stamp}.jpg'
+                target = cache / f'{key}-{stamp}{meta.get("extension", ".jpg")}'
                 if meta['thumbnail']:
                     scratch.replace(target)
                 write_object(target.with_suffix('.json'), meta)
                 state.artwork[key] = {**meta, 'stamp': stamp}
-            for pattern in (f'{key}-*.jpg', f'{key}-*.json'):
-                for stale in cache.glob(pattern):
-                    if stale.stem != target.stem:
-                        stale.unlink(missing_ok=True)
+            for stale in cache.glob(f'{key}-*'):
+                if stale.stem != target.stem and stale.suffix in {*SAFE_IMAGES, '.json'}:
+                    stale.unlink(missing_ok=True)
 
     def _purge(self, owner, entries, master):
         cache = self._cache(owner)
         valid = {f'{key}-{entry[2]}' for key, entry in entries.items()}
         objects = []
         for path in cache.glob('*'):
-            if path.suffix not in ('.jpg', '.json'):
+            if path.suffix not in {*SAFE_IMAGES, '.json'}:
                 continue
             if path.stem not in valid and (not master or master['state'] == 'ready'):
                 path.unlink(missing_ok=True)
-            elif path.suffix == '.jpg' and (info := ordinary_file(path)):
+            elif path.suffix in SAFE_IMAGES and (info := ordinary_file(path)):
                 objects.append((info.st_mtime_ns, path, info.st_size))
         total = sum(item[2] for item in objects)
         if total > MAX_ARTWORK_CACHE:
@@ -751,11 +789,14 @@ class Store:
                     if state.due <= now:
                         job = (owner, state.generation, state.directories)
                         break
-                if job is None and (self.ffmpeg or self.ffprobe):
+                if job is None:
                     for owner, state in self.owners.items():
                         for key, entry in state.candidates:
                             row, path, stamp = entry
                             if Path(row['name']).suffix.lower() not in TOOLS or state.artwork.get(key, {}).get('stamp') == stamp:
+                                continue
+                            if not (self.ffmpeg or self.ffprobe or row['kind']=='photo'
+                                    or (self.library_artwork and row['source']=='master')):
                                 continue
                             job = (owner, state.generation, key, entry)
                             break

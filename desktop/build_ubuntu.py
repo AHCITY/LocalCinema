@@ -11,7 +11,7 @@ import tarfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-VERSION = '1.5.1'
+VERSION = '1.5.2'
 OUT = HERE / 'dist/ubuntu'
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -100,16 +100,16 @@ for name, title in [('client', 'LocalCinema'), ('server', 'LocalCinema Server')]
 install = '''#!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-printf '\nLocalCinema 1.5.1 — Ubuntu 22.04 / 24.04\n1) App (watch movies)\n2) Server manager\n3) Both\nChoose [1-3]: '
+printf '\nLocalCinema 1.5.2 — Ubuntu 22.04 / 24.04\n1) App (watch movies)\n2) Server manager\n3) Both\nChoose [1-3]: '
 read -r choice
 case "$choice" in
-  1) packages='./localcinema-client_1.5.1_all.deb' ;;
-  2) packages='./localcinema-server_1.5.1_all.deb' ;;
-  3) packages='./localcinema-client_1.5.1_all.deb ./localcinema-server_1.5.1_all.deb' ;;
+  1) packages='./localcinema-client_1.5.2_all.deb' ;;
+  2) packages='./localcinema-server_1.5.2_all.deb' ;;
+  3) packages='./localcinema-client_1.5.2_all.deb ./localcinema-server_1.5.2_all.deb' ;;
   *) printf 'No changes made. Choose 1, 2 or 3 next time.\n'; exit 1 ;;
 esac
 # Word splitting intentionally expands these fixed package names; no user text.
-sudo apt install ./localcinema-common_1.5.1_all.deb $packages
+sudo apt install ./localcinema-common_1.5.2_all.deb $packages
 printf '\nOpen LocalCinema or LocalCinema Server from Applications.\n'
 '''
 readme = '''LocalCinema for Ubuntu 22.04 / 24.04
