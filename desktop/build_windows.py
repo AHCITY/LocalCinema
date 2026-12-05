@@ -20,7 +20,7 @@ def build(kind):
             '--paths', str(HERE), '--icon', str(assets / 'icon.ico'),
             '--distpath', str(DEST), '--workpath', str(HERE / ('build/windows-' + kind)), '--specpath', str(HERE / 'build'),
             '--version-file', str(version), '--hidden-import', 'webview.platforms.edgechromium', '--hidden-import', 'webview.platforms.winforms']
-    for filename in (['client.html','client.js','update-ui.js','style.css'] if client else ['index.html','server.js','style.css']):
+    for filename in (['client.html','client.js','update-ui.js','viewer-tools.js','style.css'] if client else ['index.html','server.js','style.css']):
         args += ['--add-data', f'{HERE / "ui" / filename};ui']
     args += ['--add-data', f'{assets / "icon.png"};ui']
     # The bundled Codex Python distribution also loads its distrust list

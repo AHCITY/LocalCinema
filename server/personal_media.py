@@ -412,7 +412,8 @@ class Store:
                 for key, entry in entries.items())
             return {'items': [self._present(owner, state, key, entry) for key, entry in sorted(entries.items(), key=rank)],
                     'folders': sorted(folders, key=natural), 'master': state.master, 'indexing': not state.indexed,
-                    'processing': processing, 'autoplay': self._setting(state, 'autoplay', bool, False)}
+                    'processing': processing, 'videoThumbnails': bool(self.ffmpeg),
+                    'autoplay': self._setting(state, 'autoplay', bool, False)}
 
     def _current(self, owner, key):
         if not isinstance(key, str) or not IDENTIFIER.fullmatch(key):
@@ -557,7 +558,7 @@ class Store:
                 uploads[row['id']] = (row, path, signature(info))
         return uploads
 
-    def _scan(self, owner, previous):
+    def _scan(self, owner, previous, publish=None):
         uploads = self._uploads(owner)
         selected = master_settings(self.data, owner)
         if not selected:
@@ -568,6 +569,8 @@ class Store:
             return uploads, {}, {}, {**label, 'state': 'offline'}
         linked, directories = {}, {}
         pending = [root]
+        published = 0
+        # Publish batches on first scan only. Existing catalogs remain intact during rescans.
         while pending and not self.stopping:
             path = pending.pop()
             folder = path.relative_to(root).as_posix() if path != root else ''
@@ -606,6 +609,9 @@ class Store:
                     previous_path = linked[key][1] if key in linked else None
                     if previous_path is None or natural(relative) < natural(previous_path.relative_to(root).as_posix()):
                         linked[key] = (row, source, signature(info))
+                    if publish and len(linked)-published>=128:
+                        publish(linked, directories, label)
+                        published=len(linked)
         return uploads, linked, directories, label
 
     def _read_preview(self, owner, key, stamp):
@@ -762,7 +768,15 @@ class Store:
             owner, generation = job[:2]
             try:
                 if len(job) == 3:
-                    uploads, linked, directories, master = self._scan(owner, job[2])
+                    def publish_batch(entries, scanned, master):
+                        with self.lock:
+                            state = self.owners[owner]
+                            if generation == state.generation and not state.indexed:
+                                state.linked = dict(entries)
+                                state.directories = dict(scanned)
+                                state.master = dict(master)
+                    publish = publish_batch if not job[2] else None
+                    uploads, linked, directories, master = self._scan(owner, job[2], publish)
                     with self.lock:
                         state = self.owners[owner]
                         if generation != state.generation:

@@ -26,6 +26,18 @@ public final class MainActivity extends Activity {
   private ScrollView homeScroll;
   private Movie posterTarget;
   private int retry = 0, artworkChecks;
+  private AppUpdates updates;
+  private Button updateButton;
+  private void showUpdateOffer() {
+    if (updateButton!=null && updateButton.getWindowToken()!=null) {
+      updateButton.setVisibility(updates.available()?View.VISIBLE:View.GONE);
+      if(resumed && app.session!=null && selected==null && updates.reminder())updates.show();
+    }
+  }
+
+  @Override public boolean dispatchKeyEvent(KeyEvent event) {
+    return RemoteDebug.handle(this,event) || super.dispatchKeyEvent(event);
+  }
   private final Runnable artworkRefresh = new Runnable() { public void run() {
     if(!resumed || app.session==null)return;
     boolean pending=false;for(Movie m:app.movies)if(m.raw.optBoolean("thumbnailPending"))pending=true;
@@ -60,6 +72,7 @@ public final class MainActivity extends Activity {
   public void onCreate(Bundle state) {
     super.onCreate(state);
     app = (CinemaApp) getApplication();
+    updates = new AppUpdates(this, this::showUpdateOffer);
     app.forget(); // A new app launch always starts at the PIN-protected picker.
     Ui.full(this);
     connectScreen("Finding your LocalCinema server…");
@@ -86,6 +99,8 @@ public final class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     resumed = true;
+    updates.resumed();
+    handler.post(this::showUpdateOffer);
     Ui.full(this);
     if (connected && app.session != null && !loading) refresh(false);
     scheduleArtwork();
@@ -94,6 +109,8 @@ public final class MainActivity extends Activity {
   @Override
   protected void onPause() {
     resumed = false;
+    RemoteDebug.hidePointer();
+    updates.paused();
     handler.removeCallbacks(reconnect);
     handler.removeCallbacks(artworkRefresh);
     super.onPause();
@@ -118,6 +135,7 @@ public final class MainActivity extends Activity {
 
   @Override
   protected void onDestroy() {
+    updates.close();
     screenToken++;
     handler.removeCallbacksAndMessages(null);
     super.onDestroy();
@@ -652,6 +670,10 @@ public final class MainActivity extends Activity {
           control instanceof TextView && ((TextView) control).getText().toString().equals(section));
     }
     root.addView(bar);
+    updateButton=Ui.button(this,"Update available",() -> updates.show());
+    updateButton.setVisibility(updates.available()?View.VISIBLE:View.GONE);
+    root.addView(updateButton,new LinearLayout.LayoutParams(-2,-2));
+    handler.post(this::showUpdateOffer);
   }
 
   private List<Movie> list(String type) {
@@ -1238,6 +1260,17 @@ public final class MainActivity extends Activity {
   }
 
   private void settings() {
+    if(RemoteDebug.enabled()){
+      new CinemaDialog.Builder(this).setTitle("LocalCinema Debug Mode")
+          .setMessage(RemoteDebug.summary(this,app.session==null?"Server disconnected":"Server connected"))
+          .setNeutralButton("Virtual pointer",(dialog,which)->RemoteDebug.togglePointer(this))
+          .setNegativeButton("Close",null).setPositiveButton("Open settings",(dialog,which)->showSettings()).show();
+      return;
+    }
+    showSettings();
+  }
+
+  private void showSettings() {
     final String[] options = {
       "Switch profile",
       "Add profile",
@@ -1499,6 +1532,7 @@ public final class MainActivity extends Activity {
   @Override
   protected void onActivityResult(int request, int result, final Intent data) {
     super.onActivityResult(request, result, data);
+    if(request==808){updates.installerReturned();return;}
     if (request == 40
         && result == RESULT_OK
         && data != null

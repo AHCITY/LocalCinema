@@ -12,7 +12,7 @@ import tempfile
 import time
 import urllib.parse
 
-VERSION = '1.5.0'
+VERSION = '1.5.1'
 
 
 def server_name(value):

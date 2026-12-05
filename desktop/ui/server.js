@@ -19,12 +19,50 @@ function page(){
 }
 function render(s,initial=false){state=s;$('#prepare-compatible').disabled=s.preparing||dirty;$('#compatibility-status').textContent=s.compatibility||'';$('#background-note').textContent=s.background?'Closing this window keeps the server in the system tray. Use Exit to stop it.':'Keep this window minimized to continue sharing. Closing will ask to stop the server.';document.querySelectorAll('.version').forEach(x=>x.textContent='v'+s.version);$('#boot').classList.add('hidden');const starting=s.owned&&!s.online&&!s.error;
 const status=s.error?'Needs attention':starting?'Starting…':s.online?(s.owned?'Running':'Running separately'):'Stopped';if($('#status-text').textContent!==status)$('#status-text').textContent=status;$('#status-dot').style.background=s.error?'#ed6277':s.online?'#65c696':starting?'#ebba68':'#8b8d99';$('#status-title').textContent=s.online?'Your library is available':starting?'Getting your library ready…':'Server is stopped';$('#status-detail').textContent=s.online?'Ready to watch on your connected devices.':starting?'Large libraries may take a moment to scan.':'Choose a library folder, then start sharing.';$('#toggle-server').textContent=busy?'Please wait…':s.owned?'Stop server':'Start server';$('#toggle-server').disabled=busy||(s.online&&!s.owned);$('#toggle-server').classList.toggle('secondary',s.owned);$('#watch').disabled=!s.online;$('#metadata-tag').textContent=s.metadata?'KEY SAVED':'NOT CONFIGURED';$('#thumbnail-tag').textContent=s.thumbnails?'Thumbnail generator is available.':'FFmpeg is optional; install it to generate video thumbnails.';$('#server-error').textContent=s.error;$('#server-error').classList.toggle('hidden',!s.error);$('#library-summary').textContent=s.config.media;$('#connection-summary').textContent=s.urls[0]||s.localUrl;
-for(const id of ['media','data','tools','port','autostart']){$('#'+id).disabled=s.owned||busy;if(initial||!dirty){if(id==='autostart')$('#'+id).checked=s.config[id];else $('#'+id).value=s.config[id];}}document.querySelectorAll('[data-browse],#use-default').forEach(b=>b.disabled=s.owned||busy);$('#save').disabled=s.owned||busy;$('#save-note').textContent=s.owned?'Stop sharing to change folders or the port.':dirty?'You have unsaved changes.':'Changes apply the next time you start the server.';
+for(const id of ['media','data','tools','port','autostart']){$('#'+id).disabled=s.owned||busy;if(initial||!dirty){if(id==='autostart')$('#'+id).checked=s.config[id];else $('#'+id).value=s.config[id];}}document.querySelectorAll('[data-browse],#use-default').forEach(b=>b.disabled=s.owned||busy);$('#save').hidden=true;$('#advanced-effects').checked=s.config.advancedEffects;document.body.classList.toggle('effects-off',!s.config.advancedEffects);if(s.owned)$('#save-note').textContent='Stop sharing to change folders or the port.';
 const urls=JSON.stringify([s.localUrl,...s.urls]);if($('#addresses').dataset.urls!==urls){$('#addresses').dataset.urls=urls;$('#addresses').replaceChildren();for(const [url,label] of [[s.localUrl,'This computer'],...s.urls.map(x=>[x,'Home network'])]){const row=document.createElement('div');row.className='address';const text=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong'),copy=document.createElement('button');small.textContent=label;strong.textContent=url;text.append(small,strong);copy.type='button';copy.className='quiet';copy.textContent='Copy';copy.setAttribute('aria-label','Copy '+label.toLowerCase()+' address');copy.onclick=async()=>{try{await navigator.clipboard.writeText(url);toast('Address copied.');}catch(_){toast(url);}};row.append(text,copy);$('#addresses').append(row);}}}
 async function refresh(initial=false){if(updating)return;updating=true;try{render(await request('state'),initial);}catch(e){toast(e.message);}finally{updating=false;}}
-$('#settings-form').addEventListener('input',()=>{dirty=true;$('#save-note').textContent='You have unsaved changes.';});$('#settings-form').onsubmit=async e=>{e.preventDefault();if(busy)return;busy=true;$('#save').disabled=true;const values={};for(const id of ['media','data','tools','port'])values[id]=$('#'+id).value;values.autostart=$('#autostart').checked;if(await action('save',values)){dirty=false;toast('Settings saved.');}busy=false;await refresh();};
-document.querySelectorAll('[data-browse]').forEach(b=>b.onclick=async()=>{b.disabled=true;const r=await action('browse',$('#'+b.dataset.browse).value);if(r?.path){$('#'+b.dataset.browse).value=r.path;dirty=true;}b.disabled=false;});$('#prepare-compatible').onclick=async()=>{if(dirty){toast('Save your folder settings first.');return;}$('#prepare-compatible').disabled=true;await action('prepare');await refresh();};$('#use-default').onclick=async()=>{const r=await action('default');if(r?.path){$('#media').value=r.path;dirty=true;toast('Default folders are ready. Save settings to use them.');}};
-$('#toggle-server').onclick=async()=>{if(busy)return;if(dirty&&!state.owned){toast('Save your settings before starting.');return;}busy=true;render(state);await action(state.owned?'stop':'start');busy=false;await refresh();setTimeout(()=>refresh(),1500);};$('#watch').onclick=()=>action('watch');$('#logs').onclick=()=>action('logs');$('#ffmpeg').onclick=()=>action('ffmpeg');$('#exit').onclick=()=>action('exit');
+let saveTimer, revision=0, writing=false;
+const settingFields=['media','data','tools','port','autostart'];
+function queueSave(immediate=false){
+  clearTimeout(saveTimer);
+  dirty=true;revision++;$('#save-note').textContent='Saving…';
+  saveTimer=setTimeout(saveSettings,immediate?0:650);
+}
+async function saveSettings(){
+  if(writing||!dirty||state.owned)return;
+  if(settingFields.some(id=>!$('#'+id).checkValidity())){
+    $('#save-note').textContent='Enter a valid port and folder paths.';
+    return;
+  }
+  writing=true;
+  const attempt=revision;
+  const values=Object.fromEntries(settingFields.map(id=>[id,id==='autostart'?$('#'+id).checked:$('#'+id).value]));
+  const result=await action('save',values);
+  writing=false;
+  if(attempt!==revision){saveSettings();return;}
+  dirty=false;
+  $('#save-note').textContent=result?'Settings saved':'Could not save. Restored the last saved settings.';
+  await refresh();
+}
+$('#settings-form').addEventListener('input',event=>{if(settingFields.includes(event.target.id))queueSave(event.target.type==='checkbox');});
+$('#settings-form').onsubmit=event=>{event.preventDefault();saveSettings();};
+$('#advanced-effects').onchange=async event=>{
+  const input=event.target;const requested=input.checked;input.disabled=true;
+  if(!await action('save',{advancedEffects:requested}))input.checked=!requested;
+  document.body.classList.toggle('effects-off',!input.checked);input.disabled=false;
+  await refresh();
+};
+document.querySelectorAll('[data-browse]').forEach(button=>button.onclick=async()=>{
+  const field=$('#'+button.dataset.browse);
+  button.disabled=true;
+  const result=await action('browse',field.value);
+  if(result?.path){field.value=result.path;queueSave(true);}
+  button.disabled=false;
+});
+$('#prepare-compatible').onclick=async()=>{if(dirty||writing){toast('Wait for settings to finish saving.');return;}$('#prepare-compatible').disabled=true;await action('prepare');await refresh();};
+$('#use-default').onclick=async()=>{const result=await action('default');if(result?.path){$('#media').value=result.path;queueSave(true);}};
+$('#toggle-server').onclick=async()=>{if(busy)return;if(dirty&&!state.owned){toast('Wait for settings to finish saving.');return;}busy=true;render(state);await action(state.owned?'stop':'start');busy=false;await refresh();setTimeout(()=>refresh(),1500);};$('#watch').onclick=()=>action('watch');$('#logs').onclick=()=>action('logs');$('#ffmpeg').onclick=()=>action('ffmpeg');$('#exit').onclick=()=>action('exit');
 async function metadata(test){if(keyBusy)return;keyBusy=true;$('#save-key').disabled=$('#test-key').disabled=true;const feedback=$('#metadata-feedback');feedback.classList.remove('hidden','error');feedback.textContent=test?'Checking TMDB…':'Saving…';try{await request(test?'validate':'key',$('#tmdb-key').value);feedback.textContent=test?'Connected to TMDB successfully.':'Key saved. New metadata requests will use it automatically.';if(!test){$('#tmdb-key').value='';await refresh();}}catch(e){feedback.classList.add('error');feedback.textContent=e.message;}finally{keyBusy=false;$('#save-key').disabled=$('#test-key').disabled=false;}}
 $('#metadata-form').onsubmit=e=>{e.preventDefault();metadata(false);};$('#test-key').onclick=()=>metadata(true);$('#show-key').onclick=()=>{const show=$('#tmdb-key').type==='password';$('#tmdb-key').type=show?'text':'password';$('#show-key').textContent=show?'Hide':'Show';$('#show-key').setAttribute('aria-pressed',String(show));};
 addEventListener('hashchange',()=>{page();$('#page-title').focus({preventScroll:true});refreshCurrentPage(true);});
@@ -37,6 +75,8 @@ window.addEventListener('pywebviewready',async()=>{
     dialog.oncancel=event=>event.preventDefault();
   }
   await refreshCurrentPage(true);
+  refreshUpdate().catch(()=>{});
+  setInterval(()=>{if(!document.hidden)refreshUpdate().catch(()=>{});},30000);
   setInterval(async()=>{
     if(document.hidden||busy)return;
     await refresh();
@@ -207,17 +247,24 @@ $('#clear-personal-cache').onclick=async()=>{if(await action('personal-cache',{p
 $('#rescan-main').onclick=async()=>{if(await action('rescan'))refreshCurrentPage(true);};
 
 let dismissedUpdate='';
+$('#server-update-badge').onclick=()=>{location.hash='preferences';refreshUpdate().catch(()=>{});};
+$('#server-update-open').onclick=()=>{$('#server-update-dialog').close();location.hash='preferences';};
+$('#server-update-later').onclick=()=>$('#server-update-dialog').close();
 async function refreshUpdate(){
   const info=await request('update_state');
   const version=info.release&&info.release.version;
-  const visible=version&&version!==dismissedUpdate;
+  const visible=Boolean(version);
   $('#update-status').textContent=info.message||
     (info.status==='checking'?'Checking GitHub releases…':info.status==='downloading'?'Downloading '+info.percent+'%':
       info.verified&&visible?'Update '+version+' is verified and ready.':visible?'LocalCinema '+version+' is available.':
       info.status==='current'?'You have the latest release.':'');
   $('#update-download').classList.toggle('hidden',!visible||!info.canDownload||!!info.verified||info.status==='downloading');
   $('#update-install').classList.toggle('hidden',!visible||!info.verified);
-  $('#update-later').classList.toggle('hidden',!visible||!info.verified);
+  $('#update-later').classList.toggle('hidden',!visible||version===dismissedUpdate);
+  $('#server-update-badge').hidden=!visible;
+  if(version&&version!==dismissedUpdate&&!document.hidden&&!document.querySelector('dialog[open]')){
+    dismissedUpdate=version;$('#server-update-title').textContent='LocalCinema '+version+' is available';$('#server-update-dialog').showModal();
+  }
 }
 for(const [id,name] of [['check-updates','update_check'],['update-page','update_page'],['update-download','update_download'],['update-install','update_install']])
   $('#'+id).onclick=async()=>{if(await action(name))await refreshUpdate();};

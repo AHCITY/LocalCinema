@@ -23,7 +23,7 @@
     <section id="status" class="status" role="status" aria-live="polite">Finding your films…</section>
     <section id="grid" class="grid" aria-label="Videos"></section>
     <div id="library-more" class="library-more hidden"><button type="button" class="secondary-button" id="show-more">Show more titles</button></div>
-    <footer class="footer"><span id="root-label">Local media library</span><span class="footer-note">Available on your local network · <button id="credits-open" class="footer-link">About &amp; credits</button></span></footer>
+    <footer class="footer"><span id="root-label">Local media library</span><span class="footer-note"><label><input id="advanced-effects" type="checkbox"> Advanced Effects</label> · <button id="credits-open" class="footer-link">About &amp; credits</button></span></footer>
   </main>
   <div id="player" class="player hidden" role="dialog" aria-modal="true" aria-labelledby="playing-title" tabindex="-1"><header class="player-top"><button id="back" class="player-back" type="button" aria-label="Back to library"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button><div id="playing-title" class="playing-title"></div><div class="player-tools"><button id="fallback-settings" class="player-settings" type="button" aria-label="Playback settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a1.8 1.8 0 1 1-2.5 2.5l-.1-.1a1.8 1.8 0 0 0-3 .9v.2a1.8 1.8 0 1 1-3.6 0v-.2a1.8 1.8 0 0 0-3-.9l-.1.1a1.8 1.8 0 1 1-2.5-2.5l.1-.1a1.8 1.8 0 0 0-.9-3h-.2a1.8 1.8 0 1 1 0-3.6h.2a1.8 1.8 0 0 0 .9-3l-.1-.1a1.8 1.8 0 1 1 2.5-2.5l.1.1a1.8 1.8 0 0 0 3-.9v-.2a1.8 1.8 0 1 1 3.6 0v.2a1.8 1.8 0 0 0 3 .9l.1-.1a1.8 1.8 0 1 1 2.5 2.5l-.1.1a1.8 1.8 0 0 0 .9 3h.2a1.8 1.8 0 1 1 0 3.6h-.2a1.8 1.8 0 0 0-.9 3Z"/></svg></button><div id="fallback-settings-menu" class="fallback-settings-menu hidden" role="group" aria-label="Display mode"><strong>Display mode</strong><button type="button" data-fit-mode="auto">Auto</button><button type="button" data-fit-mode="fit">Fit</button><button type="button" data-fit-mode="crop">Crop</button><button type="button" data-fit-mode="stretch">Stretch</button></div><button id="fullscreen" class="player-fullscreen" type="button" aria-label="Enter fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m13-5h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/></svg></button></div></header><div id="video-wrap" class="video-wrap"><video id="video" controls playsinline webkit-playsinline preload="metadata"></video><div id="player-loading" class="player-loading hidden" role="status"><span class="player-spinner"></span><span>Loading video…</span></div><div id="download-status" class="download-status" role="status"></div><div id="video-error" class="video-error hidden" role="alert"></div><div id="portrait-hint" class="portrait-hint hidden" role="status">Turn your device sideways for a wider picture</div></div><footer class="player-caption"><span id="playing-file"></span><span>Esc to return&nbsp; · &nbsp;←/→ seek&nbsp; · &nbsp;Space play/pause</span></footer></div>
   <dialog id="details-dialog" class="details-dialog" aria-labelledby="details-title"><button id="details-close" class="dialog-close" aria-label="Close">×</button><div id="details-content"></div></dialog>
@@ -50,6 +50,8 @@
         <nav id="personal-crumbs" aria-label="Personal media folders"></nav>
         <div class="personal-tools">
           <input id="personal-search" type="search" placeholder="Search this folder" aria-label="Search this folder" autocomplete="off">
+          <div class="personal-mode" role="group" aria-label="Browsing mode"><button id="personal-mode-browse" class="secondary-button" type="button">Browse</button><button id="personal-mode-all" class="secondary-button" type="button">All Media</button></div>
+          <select id="personal-type" aria-label="Media type"><option value="all">All Types</option><option value="photo">Photos</option><option value="video">Videos</option></select>
           <select id="personal-order" aria-label="Sort media"><option value="sequence">Library order</option><option value="name">Name</option><option value="latest">Newest first</option></select>
           <button id="personal-refresh" class="secondary-button" type="button">Refresh</button>
         </div>
@@ -62,15 +64,19 @@
     </section>
     <dialog id="personal-folder-dialog" class="details-dialog personal-dialog" aria-labelledby="personal-folder-title">
       <h2 id="personal-folder-title">Select a folder</h2>
-      <p>Import copies from this device, including media in subfolders. To link a folder already on the server, open the LocalCinema Server app.</p>
-      <div class="personal-dialog-actions"><button type="button" class="secondary-button" id="personal-folder-cancel">Cancel</button><button type="button" class="primary-button" id="personal-folder-choose">Choose folder on this device</button></div>
+      <p><strong>Folder on the server</strong><br>In LocalCinema Server, open <strong>Manage media</strong>, select your profile, and choose a master folder. This indexes originals in place, including when the viewer and server are on the same computer.</p>
+      <p><strong>Folder on a different device</strong><br>Importing a folder uploads copies of its files over the network.</p>
+      <div class="personal-dialog-actions"><button type="button" class="secondary-button" id="personal-folder-cancel">Close</button><button type="button" class="secondary-button" id="personal-folder-choose">Import copies from this device</button></div>
     </dialog>
     <dialog id="personal-item-dialog" class="details-dialog personal-dialog" aria-labelledby="personal-item-title">
       <h2 id="personal-item-title"></h2><p id="personal-item-file"></p>
       <form id="personal-rename-form"><label for="personal-item-name">Display title</label><input id="personal-item-name" maxlength="180" autocomplete="off" required><p id="personal-item-error" role="alert"></p>
         <div class="personal-dialog-actions"><button type="button" class="secondary-button" id="personal-item-close">Close</button><button type="submit" class="primary-button">Save title</button></div>
       </form>
-      <div class="personal-dialog-actions personal-item-secondary"><a id="personal-item-download" class="secondary-button">Download original</a><button id="personal-item-remove" type="button" class="secondary-button">Remove from library</button></div>
+    </dialog>
+    <dialog id="personal-remove-dialog" class="details-dialog personal-dialog" aria-labelledby="personal-remove-title">
+      <h2 id="personal-remove-title">Remove from library?</h2><p id="personal-remove-description"></p><p id="personal-remove-error" role="alert"></p>
+      <div class="personal-dialog-actions"><button type="button" class="secondary-button" id="personal-remove-cancel">Cancel</button><button type="button" class="primary-button" id="personal-remove-confirm">Remove</button></div>
     </dialog>
     <dialog id="personal-photo-dialog" class="personal-photo-view" aria-labelledby="personal-photo-title">
       <header><h2 id="personal-photo-title"></h2><button class="secondary-button" id="personal-photo-close" type="button">Close</button></header>

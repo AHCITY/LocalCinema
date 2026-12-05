@@ -100,3 +100,5 @@ footer{color:#989eb1}
 .updates-dialog progress{width:100%;accent-color:var(--red)}
 .updates-dialog pre{font:inherit;white-space:pre-wrap;max-height:200px;overflow:auto}
 .update-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:18px}
+body.effects-off *,body.effects-off *::before,body.effects-off *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+@media(prefers-reduced-motion:no-preference){body:not(.effects-off) .desktop-dialog[open],body:not(.effects-off) .updates-dialog[open]{animation:dialog-in .19s ease-out}@keyframes dialog-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}}

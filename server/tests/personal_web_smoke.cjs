@@ -48,7 +48,14 @@ async function main() {
     await page.getByRole('button', {name:'Lahore', exact:true}).click();
     await page.getByRole('button', {name:'Open Trip', exact:true}).waitFor();
     await page.getByRole('button', {name:'All media', exact:true}).click();
+    await page.locator('#personal-mode-all').click();
+    await page.locator('#personal-type').selectOption('photo');
+    assert.equal(await page.locator('.personal-card').count(), 2);
+    await page.locator('#personal-type').selectOption('video');
+    assert.equal(await page.locator('.personal-card').count(), 3);
+    await page.locator('#personal-type').selectOption('all');
     await page.getByRole('button', {name:'Options for Clip 02', exact:true}).click();
+    await page.getByRole('menuitem', {name:'Rename', exact:false}).click();
     await page.getByLabel('Display title').fill('Evening screening');
     await page.getByRole('button', {name:'Save title'}).click();
     await page.getByRole('button', {name:'Open Evening screening'}).waitFor();

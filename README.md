@@ -8,13 +8,17 @@ profiles, artwork and playback progress.
 
 ## Builds
 
-The [v1.5.0 release](https://github.com/AHCITY/LocalCinema/releases/tag/v1.5.0)
+The [v1.5.1 release](https://github.com/AHCITY/LocalCinema/releases/tag/v1.5.1)
 contains the consolidated Windows installer, the Ubuntu installer bundle, the Android TV APK
 and the standalone web server ZIP. On the development PC the same files are in
 **LocalCinema Setup** at the top of the workspace.
 
 GitHub's [v1.2.0 testing tag](https://github.com/AHCITY/LocalCinema/tree/v1.2.0) marks the previous build.
-The repository is private and requires access. See the [1.5.0 verification report](docs/release-1.5.0-verification.md).
+The repository is private and requires access. See the [1.5.1 verification report](docs/release-1.5.1-verification.md) and the [1.5.0 verification report](docs/release-1.5.0-verification.md).
+
+| Scanned release | Windows installer | Android TV APK |
+| --- | --- | --- |
+| 1.5.0 | [VirusTotal, 0/69 detections](https://www.virustotal.com/gui/file/cd0a81ec15eeb6887fe4494070b4383e1a941d27354446842589f3da8f32f7ab) | [VirusTotal, 0/66 detections](https://www.virustotal.com/gui/file/c017054a0c46c8621924d37730d1857272fb9183d6978100f012642908cad0a0) |
 
 ## Get started
 

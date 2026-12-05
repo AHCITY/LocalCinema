@@ -3,7 +3,7 @@
 <aside><a class="brand" href="#overview"><img class="mark" src="icon.png" alt="">LocalCinema</a><span class="app-label">SERVER</span>
 <nav aria-label="Server sections"><a class="selected" href="#overview">◉ <span>Overview</span></a><a href="#library">▤ <span>Library</span></a><a href="#network">⌁ <span>Connection</span></a><a href="#metadata">▧ <span>Movie details</span></a><a href="#resources">▥ <span>Manage media</span></a><a href="#preferences">⚙ <span>Settings</span></a></nav>
 <div class="aside-bottom"><span class="version"></span><button class="quiet" id="logs">Open diagnostics</button><button class="quiet" id="exit">Exit server app</button></div></aside>
-<main><header class="page-heading"><div><h1 id="page-title" tabindex="-1">Overview</h1></div><button id="watch" class="secondary">Open library ↗</button></header>
+<main><header class="page-heading"><div><h1 id="page-title" tabindex="-1">Overview</h1></div><div><button id="server-update-badge" class="quiet" type="button" hidden>Update available</button><button id="watch" class="secondary">Open library ↗</button></div></header>
 <div id="server-error" class="notice error hidden" role="alert"></div>
 <section data-page="overview"><div class="status-panel"><div><div class="state-label" role="status"><span class="dot" id="status-dot" aria-hidden="true"></span><span id="status-text">Checking server…</span></div><h2 id="status-title">Server is stopped</h2><p id="status-detail">Choose a library folder, then start sharing.</p></div><button id="toggle-server" class="primary">Start server</button></div>
 <div class="overview-grid"><a class="overview-tile" href="#library"><h2>Your library</h2><p id="library-summary">Movies &amp; TV shows</p><span class="tile-link">Manage folders →</span></a><div class="overview-tile"><h2>Connect a device</h2><div class="summary-address"><p id="connection-summary">Your local network</p><button type="button" class="quiet" id="copy-address" aria-label="Copy server address">Copy</button></div><a class="tile-link" href="#network">View addresses →</a></div></div>
@@ -34,6 +34,7 @@
   <div class="metadata-actions"><button class="secondary" type="button" id="copy-logs">Copy visible logs</button><button class="secondary" type="button" id="export-logs">Export report</button></div>
 </section>
 <section data-page="preferences" class="hidden" aria-labelledby="server-identity-title">
+  <div class="management-panel"><h2>Appearance</h2><label class="check"><input type="checkbox" id="advanced-effects"><span>Advanced Effects</span></label></div>
   <form id="rename-form" class="management-panel"><h2 id="server-identity-title">Server identity</h2><label for="rename-server">Server name</label><div class="input-action"><input id="rename-server" maxlength="32" autocomplete="off" required><button class="secondary">Save name</button></div><p class="hint">Your devices display this name when they find your server.</p></form>
   <div class="management-panel"><h2>Startup</h2><label class="check"><input type="checkbox" id="system-startup"><span>Start sharing when I sign in to this computer</span></label><p class="hint">Runs under your desktop account.</p></div>
   <div class="management-panel"><h2>Application updates</h2><p id="update-status" role="status"></p><div class="metadata-actions"><button class="secondary" type="button" id="check-updates">Check for updates</button><button class="quiet" type="button" id="update-page">View releases ↗</button><button class="primary hidden" type="button" id="update-download">Download update</button><button class="primary hidden" type="button" id="update-install">Restart now</button><button class="quiet hidden" type="button" id="update-later">Later</button></div></div>
@@ -46,5 +47,6 @@
   <p id="sequence-status" class="hint" role="status"></p>
   <div class="metadata-actions"><button class="primary" id="sequence-save" type="button">Save order</button><button class="secondary" id="sequence-reset" type="button">Reset order</button><button class="quiet" id="sequence-undo" type="button">Undo changes</button></div>
 </dialog>
+<dialog id="server-update-dialog" class="desktop-dialog"><h2 id="server-update-title">Update available</h2><p>You can review the release without interrupting connected devices.</p><div class="metadata-actions"><button id="server-update-later" class="quiet">Later</button><button id="server-update-open" class="primary">View update</button></div></dialog>
 <footer><span>LocalCinema <span class="version"></span></span></footer></main></div>
 <div id="toast" class="toast hidden" role="status" aria-live="polite"></div><div id="boot" class="boot"><img class="mark" src="icon.png" alt=""><span>Opening LocalCinema Server…</span></div><script src="server.js"></script></body></html>

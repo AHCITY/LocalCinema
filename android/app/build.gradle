@@ -6,8 +6,8 @@ android {
         applicationId 'tv.localcinema'
         minSdk 14
         targetSdk 28
-        versionCode 7
-        versionName '1.5.0'
+        versionCode 8
+        versionName '1.5.1'
         testInstrumentationRunner 'tv.localcinema.tests.SmokeTests'
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }

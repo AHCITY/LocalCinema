@@ -326,6 +326,14 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
               }
             });
     Ui.addButton(row, gear);
+    android.app.UiModeManager modeManager=(android.app.UiModeManager)getSystemService(UI_MODE_SERVICE);
+    if(modeManager==null || modeManager.getCurrentModeType()!=android.content.res.Configuration.UI_MODE_TYPE_TELEVISION){
+      Ui.addButton(row,new PlayerButton(this,"Rotate",() -> {
+        boolean portrait=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        setRequestedOrientation(portrait?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+      }));
+    }
     gear.setId(R.id.player_settings);
     for (View button : new View[] {rewind, play, forward, gear})
       button.setNextFocusUpId(R.id.player_timeline);
@@ -1225,6 +1233,7 @@ public final class PlayerActivity extends Activity implements SurfaceHolder.Call
 
   @Override
   public boolean dispatchKeyEvent(KeyEvent event) {
+    if(RemoteDebug.handle(this,event))return true;
     int key = event.getKeyCode();
     boolean horizontal = key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
     boolean navigation = key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_CENTER;

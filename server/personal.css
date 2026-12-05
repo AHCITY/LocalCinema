@@ -35,8 +35,7 @@
 .personal-nav[aria-current="page"]{background:#272124;box-shadow:inset 0 -2px #e50932}
 .topbar.personal-active .nav-current{box-shadow:none;background:none;color:var(--muted)}
 .topbar.personal-active .header-search,.topbar.personal-active #refresh,.topbar.personal-active #library-count{display:none}
-.personal-shelf{width:min(100% - 8vw,1450px);margin:0 auto;padding:clamp(28px,5vw,68px) 0 44px;min-height:65vh;animation:personal-appear .14s ease-out}
-@keyframes personal-appear{from{opacity:.55;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+.personal-shelf{width:min(100% - 8vw,1450px);margin:0 auto;padding:clamp(28px,5vw,68px) 0 44px;min-height:65vh}
 .personal-masthead,.personal-tools,.personal-filters,.personal-transfer,.personal-dialog-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
 .personal-masthead{justify-content:space-between;padding-bottom:24px;border-bottom:1px solid var(--line)}
 .personal-masthead h1{margin:0;font-size:clamp(32px,5vw,58px);letter-spacing:-.045em;line-height:1.06}
@@ -68,6 +67,14 @@
 .personal-card-title{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:13px 42px 13px 12px}
 .personal-card-actions{position:absolute;right:5px;bottom:6px;width:32px;height:32px;border:0;border-radius:6px;background:transparent;color:var(--text);font:700 19px system-ui;cursor:pointer}
 .personal-card-actions:hover{background:#ffffff15}
+.personal-mode{display:flex;gap:1px;border:1px solid var(--line);background:#151417;border-radius:7px;padding:4px}
+.personal-mode .secondary-button{min-height:32px;padding:5px 8px;background:none;border-color:transparent}
+.personal-mode [aria-pressed=true]{background:#3a252e;color:#fff}
+.personal-context{position:fixed;z-index:50;display:grid;min-width:174px;max-width:calc(100% - 16px);padding:4px;background:#231f24;border:1px solid #4e4147;border-radius:8px;box-shadow:0 6px 20px #0007}
+.personal-context-action{display:flex;align-items:center;gap:8px;padding:7px 10px;min-height:36px;text-align:left;border:0;border-radius:5px;background:none;color:#f4eef1;font:inherit;font-size:13px;cursor:pointer}
+.personal-context-action:hover,.personal-context-action:focus-visible{background:#422832}
+.personal-context-icon{width:18px;text-align:center}
+.personal-dialog:has(#personal-rename-form){width:min(355px,calc(100% - 24px));padding:17px}
 .personal-options{padding-top:14px;border-top:1px solid var(--line)}
 .personal-options label{display:inline-flex;align-items:center;gap:8px;min-height:34px;cursor:pointer}
 .personal-options input{accent-color:#cc1d42}

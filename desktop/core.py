@@ -29,7 +29,7 @@ class Manager:
         self.config_path = self.home / 'desktop.json'
         defaults = {'media': str(self.home / 'Library'), 'data': str(self.home / 'Server'),
                     'port': 8000, 'autostart': False, 'lastServer': None, 'tools': '', 'trayNoticeShown': False,
-                    'serverName': ''}
+                    'serverName': '', 'advancedEffects': True}
         fresh = not self.config_path.exists()
         try:
             saved = json.loads(self.config_path.read_text(encoding='utf-8'))
@@ -40,7 +40,7 @@ class Manager:
                         defaults[key] = value
                     elif key == 'port' and type(value) is int and 1024 <= value <= 65535:
                         defaults[key] = value
-                    elif key in ('autostart', 'trayNoticeShown') and type(value) is bool:
+                    elif key in ('autostart', 'trayNoticeShown', 'advancedEffects') and type(value) is bool:
                         defaults[key] = value
                     elif key == 'lastServer' and isinstance(value, dict) and isinstance(value.get('url'), str) and isinstance(value.get('id'), str):
                         defaults[key] = value
@@ -74,7 +74,7 @@ class Manager:
 
     def save(self, changes):
         with self.lock:
-            if self.running:
+            if self.running and any(field in changes for field in ('media','data','tools','port')):
                 raise ValueError('Stop this server before changing its folders or port.')
             updated = dict(self.config)
             port = int(changes.get('port', updated['port']))
@@ -89,6 +89,8 @@ class Manager:
             if not updated['data'] or not updated['media']:
                 raise ValueError('Choose media and data folders.')
             updated.update(port=port, autostart=bool(changes.get('autostart', updated['autostart'])))
+            if type(changes.get('advancedEffects')) is bool:
+                updated['advancedEffects']=changes['advancedEffects']
             atomic_json(self.config_path, updated)
             self.config = updated
 

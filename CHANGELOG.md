@@ -1,5 +1,14 @@
 # Changes
 
+## 1.5.1
+
+- Personal Media supports flattened browsing and separate photo and video filters. The context menu opens beside the selected card.
+- The server indexes linked folders in batches and streams from the original locations. The desktop viewer links to the server's folder manager and labels remote folder imports as copies.
+- The browser keeps imports running during in-app navigation, refreshes visible library data in the background and uses one recoverable playback error. Mobile playback has a timed rotation hint and an orientation control where supported.
+- LocalCinema Server saves ordinary settings automatically. Server renaming still asks for confirmation.
+- Restored the earlier red launcher artwork. The cinema-ticket design remains under `desktop/assets/cinema-ticket`.
+- Android and Android TV support signed update feeds, verified APK reuse and the Android confirmation interface. Deployment needs a trusted update channel. See [Android release distribution](docs/android-update-channel.md).
+
 ## 1.5.0
 
 - Personal Media has an in-page gallery with folder navigation, search, import progress, context actions, duplicate detection, thumbnails and duration badges. The original files are preserved during import.

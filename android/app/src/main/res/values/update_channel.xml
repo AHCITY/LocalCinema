@@ -1,0 +1,5 @@
+<resources>
+    <!-- Set these in a distributor's build to a signed HTTPS release channel and an RSA public key. -->
+    <string name="update_manifest_url" translatable="false"></string>
+    <string name="update_public_key" translatable="false"></string>
+</resources>

@@ -114,6 +114,18 @@ class Updates:
         self.next_check = 0
         self.last_attempt = 0
         self.retry_delay = 300
+        self._clean_partials()
+
+    def _clean_partials(self, keep=None):
+        try:
+            for path in self.directory.iterdir():
+                old_partial = path.name.startswith('download-') and path.name.endswith('.exe') and time.time() - path.stat().st_mtime > 86400
+                match = re.fullmatch(r'LocalCinema-Setup-v([0-9]+\.[0-9]+\.[0-9]+)-x64\.exe', path.name)
+                obsolete = match and (version_tuple(match[1]) <= version_tuple(VERSION) or (keep and path.name != keep))
+                if path.is_file() and not path.is_symlink() and (old_partial or obsolete):
+                    path.unlink(missing_ok=True)
+        except (OSError,TypeError):
+            pass
 
     def start(self):
         def loop():
@@ -157,7 +169,7 @@ class Updates:
         except urllib.error.HTTPError as error:
             with self.lock:
                 if error.code == 304:
-                    self.status = 'current' if not self.available else 'available'
+                    self.status = 'downloaded' if self.verified else 'available' if self.available else 'current'
                     return
                 if error.code == 404:
                     self.status = 'private'
@@ -176,12 +188,22 @@ class Updates:
             with self.lock:
                 self.failed_check(self.retry_delay)
             return
+        cached = None
+        if release and self.pin and platform.system() == 'Windows':
+            path = self.directory / release['asset']
+            if path.is_file():
+                try:
+                    verify_installer(path, release, self.pin)
+                    cached = path
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            self._clean_partials(release['asset'])
         with self.lock:
             if self.available != release:
-                self.verified = None
+                self.verified = cached
             self.available = release
             self.etag = etag
-            self.status = 'available' if release else 'current'
+            self.status = 'downloaded' if self.verified else 'available' if release else 'current'
             self.retry_delay = 300
             self.next_check = time.monotonic() + CHECK_INTERVAL
 
@@ -196,6 +218,8 @@ class Updates:
             if not self.pin or platform.system() != 'Windows' or not self.available:
                 raise ValueError('Open the official release to update this installation.')
             if self.status in ('checking', 'downloading'):
+                return
+            if self.verified:
                 return
             release = self.available
             self.status = 'downloading'

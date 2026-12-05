@@ -97,6 +97,7 @@ def desktop():
     from updates import Updates
     manager = Manager()
     updates = Updates(manager.home, ROOT)
+    folder_request = manager.home / 'personal-folder-picker.request'
     instance = tray = None
     if os.name == 'nt':
         from tray import SingleInstance
@@ -239,6 +240,18 @@ def desktop():
         if manager.config.get('serverName') and (manager.config.get('autostart') or '--system-startup' in sys.argv):
             try: manager.start()
             except (OSError,ValueError) as error: manager.error=str(error)
+        import time
+        while not updates.stop.wait(1):
+            if not folder_request.is_file():
+                continue
+            try:
+                fresh = 0 <= time.time() - folder_request.stat().st_mtime < 15
+                folder_request.unlink()
+                if fresh:
+                    tray.show()
+                    window.run_js("location.hash='resources';")
+            except (OSError, webview.errors.WebViewException):
+                pass
     webview.settings['DEFAULT_HTTP_PORT']=0
     webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER']=True
     try:

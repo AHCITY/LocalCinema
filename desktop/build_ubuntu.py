@@ -11,7 +11,7 @@ import tarfile
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-VERSION = '1.5.0'
+VERSION = '1.5.1'
 OUT = HERE / 'dist/ubuntu'
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -73,7 +73,6 @@ add(ROOT / 'LICENSE', 'usr/share/doc/localcinema-common/copyright')
 add(ROOT / 'THIRD_PARTY_NOTICES.md', 'usr/share/doc/localcinema-common/THIRD_PARTY_NOTICES.md')
 icon = HERE / 'assets/icon.png'
 add(icon, 'usr/share/icons/hicolor/256x256/apps/localcinema.png')
-add(HERE / 'assets/localcinema.svg', 'usr/share/icons/hicolor/scalable/apps/localcinema.svg')
 deb('localcinema-common', 'python3 (>= 3.10)', 'LocalCinema shared desktop runtime', common)
 gui = f'localcinema-common (= {VERSION}), python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, gstreamer1.0-plugins-good, gstreamer1.0-libav'
 for name, title in [('client', 'LocalCinema'), ('server', 'LocalCinema Server')]:
@@ -87,7 +86,7 @@ for name, title in [('client', 'LocalCinema'), ('server', 'LocalCinema Server')]
     }
     for filename in (['client.py'] if name == 'client' else ['main.py','core.py','tray_linux.py']):
         files['usr/share/localcinema/desktop/' + filename] = ((HERE / filename).read_bytes(), False)
-    for filename in (['client.html','client.js','update-ui.js'] if name == 'client' else ['index.html','server.js']):
+    for filename in (['client.html','client.js','update-ui.js','viewer-tools.js'] if name == 'client' else ['index.html','server.js']):
         files['usr/share/localcinema/desktop/ui/' + filename] = ((HERE / 'ui' / filename).read_bytes(), False)
     if name == 'server':
         for path in (ROOT / 'server').rglob('*'):
@@ -101,16 +100,16 @@ for name, title in [('client', 'LocalCinema'), ('server', 'LocalCinema Server')]
 install = '''#!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-printf '\nLocalCinema 1.5.0 — Ubuntu 22.04 / 24.04\n1) App (watch movies)\n2) Server manager\n3) Both\nChoose [1-3]: '
+printf '\nLocalCinema 1.5.1 — Ubuntu 22.04 / 24.04\n1) App (watch movies)\n2) Server manager\n3) Both\nChoose [1-3]: '
 read -r choice
 case "$choice" in
-  1) packages='./localcinema-client_1.5.0_all.deb' ;;
-  2) packages='./localcinema-server_1.5.0_all.deb' ;;
-  3) packages='./localcinema-client_1.5.0_all.deb ./localcinema-server_1.5.0_all.deb' ;;
+  1) packages='./localcinema-client_1.5.1_all.deb' ;;
+  2) packages='./localcinema-server_1.5.1_all.deb' ;;
+  3) packages='./localcinema-client_1.5.1_all.deb ./localcinema-server_1.5.1_all.deb' ;;
   *) printf 'No changes made. Choose 1, 2 or 3 next time.\n'; exit 1 ;;
 esac
 # Word splitting intentionally expands these fixed package names; no user text.
-sudo apt install ./localcinema-common_1.5.0_all.deb $packages
+sudo apt install ./localcinema-common_1.5.1_all.deb $packages
 printf '\nOpen LocalCinema or LocalCinema Server from Applications.\n'
 '''
 readme = '''LocalCinema for Ubuntu 22.04 / 24.04

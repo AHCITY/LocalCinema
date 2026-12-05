@@ -4,11 +4,13 @@ import logging
 from logging.handlers import RotatingFileHandler
 import os
 from pathlib import Path
+import secrets
 import sys
 import threading
 import webbrowser
+import urllib.parse
 import webview
-from connection import VERSION, user_home, atomic_json, discover, verify_server
+from connection import VERSION, user_home, atomic_json, discover, verify_server, local_ips
 from native import attach_fullscreen
 from updates import Updates
 
@@ -38,11 +40,33 @@ def desktop():
             self.home_url = None
             self.ready = threading.Event()
             self.lock = threading.Lock()
+            self.menu_key = ''
         def request(self, action, value=None):
             self.ready.wait(5)
             if action == 'home':
                 return {'ok': True, 'url': self.home_url+'#choose'}
-            if not self.home_url or window.get_current_url().split('#')[0] != self.home_url:
+            if action in ('menu_servers','menu_verify','open_local_folder'):
+                value = value if isinstance(value,dict) else {}
+                if not self.menu_key or value.get('key') != self.menu_key:
+                    raise PermissionError('Use the LocalCinema viewer controls.')
+                try:
+                    last = config.get('lastServer') or {}
+                    if action == 'menu_servers':
+                        return {'ok': True, 'servers': [row for row in discover(last or None) if row['id'] != last.get('id')]}
+                    if action == 'menu_verify':
+                        found = verify_server(value['url'],value['id'])
+                        with self.lock:
+                            atomic_json(config_path, {'lastServer': found})
+                            config['lastServer'] = found
+                        return {'ok': True, 'url': found['url']}
+                    current = urllib.parse.urlsplit(window.get_current_url() or '')
+                    if current.hostname not in {'localhost','127.0.0.1','::1',*local_ips()}:
+                        return {'ok':False,'error':'Choose a master folder on the computer running the server.'}
+                    atomic_json(home / 'personal-folder-picker.request', {})
+                    return {'ok': True}
+                except (OSError, ValueError, KeyError):
+                    return {'ok':False,'error':'The server could not be reached. Your current connection is unchanged.'}
+            if not self.home_url or (window.get_current_url() or '').split('#')[0] != self.home_url:
                 raise PermissionError('Only the connection screen can manage this connection.')
             try:
                 if action == 'update_state':
@@ -102,7 +126,9 @@ def desktop():
             api.ready.set()
         if url != api.home_url:
             # A connection action only: no administrator methods exist in this client.
-            window.run_js("""if(!window.__lcConnectionKey){window.__lcConnectionKey=true;const style=document.createElement('style');style.textContent='#refresh,.card .more{display:none!important}';document.head.appendChild(style);addEventListener('keydown',e=>{if(e.ctrlKey&&e.shiftKey&&e.code==='KeyS'){e.preventDefault();window.pywebview.api.request('home').then(r=>location.assign(r.url));}});const header=document.querySelector('.top-actions')||document.querySelector('body>header');if(header){const b=document.createElement('button');b.type='button';b.textContent='Change server';b.title='Change server (Ctrl+Shift+S)';b.className='desktop-connection icon-button';b.onclick=()=>window.pywebview.api.request('home').then(r=>location.assign(r.url));header.appendChild(b);}}""")
+            source = (root / 'ui/viewer-tools.js').read_text(encoding='utf-8')
+            api.menu_key = secrets.token_hex(16)
+            window.run_js(source.replace('__LOCALCINEMA_KEY__',json.dumps(api.menu_key)))
     window.events.loaded += loaded
     def close():
         closed.set()

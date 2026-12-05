@@ -4,10 +4,13 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
   const shelf = $('#personal-library');
   const photo = $('#personal-photo-dialog'), details = $('#personal-item-dialog');
   const nextPanel = $('#personal-next-video');
+  const removeDialog = $('#personal-remove-dialog');
   const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
   let owner, catalog = null, folder = '', visible = [], limit = 48, transfer, loading, artTimer, transferNoticeTimer;
   let photoIndex = 0, photos = [], selected, pendingNext, countdown, failedArt = new Set();
   let requestGeneration = 0;
+  let browseMode = 'browse', mediaType = 'all', contextMenu, contextAnchor;
+  let lastRefresh = 0;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -57,8 +60,14 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
     clearTimeout(transferNoticeTimer);
     $('#personal-transfer').hidden = true;
     cancelNext();
-    for (const dialog of [photo, details, $('#personal-folder-dialog')]) if (dialog.open) dialog.close();
+    closeContext();
+    for (const dialog of [photo, details, removeDialog, $('#personal-folder-dialog')]) if (dialog.open) dialog.close();
     catalog = null;
+    if(id){try{
+      const pref=JSON.parse(localStorage.getItem('lc-personal-view-'+id)||'{}');
+      browseMode=pref.mode==='all'?'all':'browse';
+      mediaType=['photo','video'].includes(pref.type)?pref.type:'all';
+    }catch(_){browseMode='browse';mediaType='all';}}
     folder = '';
     limit = 48;
     failedArt.clear();
@@ -86,14 +95,17 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
         return;
       }
       const oldCards = catalog?.items;
+      const oldFolders = catalog?.folders || [];
       catalog = value;
+      lastRefresh = Date.now();
       $('#personal-autoplay').checked = value.autoplay === true;
       if (!quiet || !oldCards) render();
       else {
         const old = new Map(oldCards.map(item => [item.id, item]));
-        const changed = value.items.length !== old.size || value.items.some(item => {
+        const changed = (value.folders || []).join('|') !== oldFolders.join('|') ||
+          value.items.length !== old.size || value.items.some((item,index) => {
           const previous = old.get(item.id);
-          return !previous || item.title !== previous.title || item.folder !== previous.folder;
+          return !previous || oldCards[index]?.id!==item.id || item.title !== previous.title || item.folder !== previous.folder;
         });
         if (changed) render();
         else if (!shelf.hidden) value.items.forEach(item => updateCard(item));
@@ -132,21 +144,34 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
 
   function render() {
     if (!catalog) return;
+    closeContext();
     const folders = new Set(catalog.folders || []);
     for (const item of catalog.items) if (item.folder) folders.add(item.folder);
     if (folder && !folders.has(folder) && ![...folders].some(path => path.startsWith(folder + '/'))) folder = '';
     const prefix = folder ? folder + '/' : '';
     const children = new Set();
+    const relevant = mediaType === 'all' ? null : new Set();
+    if(relevant)for(const item of catalog.items){
+      if(item.kind!==mediaType || !item.folder)continue;
+      let path='';
+      for(const part of item.folder.split('/')){path=path?path+'/'+part:part;relevant.add(path);}
+    }
     for (const path of folders) {
-      if (path.startsWith(prefix) && path !== folder) children.add(path.slice(prefix.length).split('/')[0]);
+      if (path.startsWith(prefix) && path !== folder && (!relevant || relevant.has(path))) children.add(path.slice(prefix.length).split('/')[0]);
     }
     const search = $('#personal-search').value.trim().toLocaleLowerCase();
     const sort = $('#personal-order').value;
-    visible = catalog.items.filter(item => inFolder(item) && (!search || title(item).toLocaleLowerCase().includes(search) || item.name.toLocaleLowerCase().includes(search)));
+    visible = catalog.items.filter(item => (browseMode==='all'||inFolder(item)) && (mediaType==='all'||item.kind===mediaType) &&
+      (!search || title(item).toLocaleLowerCase().includes(search) || item.name.toLocaleLowerCase().includes(search)));
     if (sort === 'name') visible.sort((a, b) => collator.compare(title(a), title(b)) || a.id.localeCompare(b.id));
     if (sort === 'latest') visible.sort((a, b) => b.added - a.added || a.id.localeCompare(b.id));
     const crumbs = $('#personal-crumbs');
     crumbs.replaceChildren();
+    crumbs.hidden=browseMode==='all';
+    $('#personal-type').value=mediaType;
+    $('#personal-mode-browse').setAttribute('aria-pressed',String(browseMode==='browse'));
+    $('#personal-mode-all').setAttribute('aria-pressed',String(browseMode==='all'));
+    $('#personal-search').placeholder=browseMode==='all'?'Search all media':'Search this folder';
     const names = folder ? folder.split('/') : [];
     ['All media', ...names].forEach((label, i) => {
       if (i) crumbs.append(element('span', '', ' / '));
@@ -156,7 +181,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
     });
     const folderList = $('#personal-folders');
     folderList.replaceChildren();
-    if (!search) for (const child of [...children].sort(collator.compare)) {
+    if (!search && browseMode==='browse') for (const child of [...children].sort(collator.compare)) {
       const button = action(child, () => switchFolder(prefix + child), 'personal-folder');
       button.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v10H3z"/></svg>');
       folderList.append(button);
@@ -168,7 +193,9 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
     notice(master?.state === 'offline' ? 'The linked server folder is unavailable. Reconnect its drive or choose another folder in LocalCinema Server.' :
       master?.state === 'partial' ? 'Some locations in the linked folder could not be read.' :
       catalog.indexing && !visible.length ? 'Indexing the linked server folder…' :
-      visible.length || (!search && children.size) ? '' :
+      catalog.videoThumbnails === false && visible.some(item => item.kind==='video' && !item.thumbnail) ?
+        'Enable FFmpeg in LocalCinema Server to generate video thumbnails.' :
+      visible.length || (!search && browseMode==='browse' && children.size) ? '' :
         search ? 'No media matches your search.' : folder ? 'This folder has no media.' : 'Your library is empty. Import photos or videos to get started.');
   }
 
@@ -190,8 +217,9 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
       image.onerror = () => { failedArt.add(image.getAttribute('src')); image.hidden = true; };
       thumbnail.append(image, element('span', 'personal-duration'));
       open.append(thumbnail, element('strong', 'personal-card-title', title(item)));
-      const menu = action('⋯', () => openDetails(item), 'personal-card-actions');
+      const menu = action('⋯', event => openContext(item,event.currentTarget), 'personal-card-actions');
       menu.setAttribute('aria-label', 'Options for ' + title(item));
+      menu.setAttribute('aria-haspopup','menu');
       card.append(open, menu);
       fragment.append(card);
       updateCard(item, card);
@@ -218,7 +246,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
     if (!item.preview) {
       location.assign(original(item) + '?download=1');
     } else if (item.kind === 'video') {
-      playVideo(item, visible.filter(entry => entry.kind === 'video' && entry.preview));
+      playVideo(item, visible.filter(entry => entry.kind === 'video' && entry.preview && entry.folder===item.folder));
     } else {
       photos = visible.filter(entry => entry.kind === 'photo' && entry.preview);
       photoIndex = photos.findIndex(entry => entry.id === item.id);
@@ -245,11 +273,58 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
     $('#personal-item-title').textContent = title(item);
     $('#personal-item-file').textContent = item.name;
     $('#personal-item-name').value = title(item);
-    $('#personal-item-download').href = original(item) + '?download=1';
     $('#personal-item-error').textContent = '';
-    $('#personal-item-remove').textContent = 'Remove from library';
     details.showModal();
   }
+
+  function closeContext(focus=false){
+    contextMenu?.remove();contextMenu=null;
+    if(contextAnchor){contextAnchor.setAttribute('aria-expanded','false');if(focus)contextAnchor.focus();}
+    contextAnchor=null;
+  }
+  function openContext(item,anchor){
+    if(contextAnchor===anchor){closeContext(true);return;}
+    closeContext();
+    contextAnchor=anchor;anchor.setAttribute('aria-expanded','true');
+    const menu=contextMenu=element('div','personal-context');
+    menu.setAttribute('role','menu');
+    const row=(icon,label,callback)=>{
+      const control=action('',()=>{closeContext();callback();},'personal-context-action');
+      control.setAttribute('role','menuitem');
+      control.append(element('span','personal-context-icon',icon),document.createTextNode(label));
+      menu.append(control);
+    };
+    if(item.preview)row(item.kind==='video'?'▶':'↗',item.kind==='video'?'Play':'Open',()=>openItem(item));
+    row('✎','Rename',()=>openDetails(item));
+    row('↓','Download original',()=>location.assign(original(item)+'?download=1'));
+    row('−','Remove from library',()=>{
+      selected=item;
+      $('#personal-remove-error').textContent='';
+      $('#personal-remove-description').textContent=item.source==='master'?
+        'Hide this item. The original remains in its server folder.':'Remove the imported copy from this profile.';
+      removeDialog.showModal();
+    });
+    document.body.append(menu);
+    const edge=anchor.getBoundingClientRect();
+    menu.style.left=Math.max(8,Math.min(window.innerWidth-menu.offsetWidth-8,edge.right-menu.offsetWidth))+'px';
+    menu.style.top=(edge.bottom+menu.offsetHeight+8<window.innerHeight ? edge.bottom+4 : Math.max(8,edge.top-menu.offsetHeight-4))+'px';
+    menu.firstElementChild.focus({preventScroll:true});
+  }
+  document.addEventListener('pointerdown',event=>{
+    if(contextMenu && !contextMenu.contains(event.target) && !contextAnchor.contains(event.target))closeContext();
+  });
+  document.addEventListener('keydown',event=>{
+    if(!contextMenu)return;
+    if(event.key==='Escape'||event.key==='Backspace'){event.preventDefault();closeContext(true);}
+    if(['ArrowUp','ArrowDown'].includes(event.key)){
+      const items=[...contextMenu.children], at=items.indexOf(document.activeElement);
+      items[(at+(event.key==='ArrowDown'?1:items.length-1))%items.length].focus();
+      event.preventDefault();
+    }
+    if(event.key==='Tab')closeContext();
+  });
+  window.addEventListener('resize',()=>closeContext());
+  window.addEventListener('scroll',()=>closeContext(),{passive:true});
 
   function startTransfer(files, usePaths) {
     if (transfer || !owner || !files.length) return;
@@ -375,6 +450,13 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
   $('#personal-refresh').onclick = () => load();
   $('#personal-search').oninput = () => { limit = 48; render(); };
   $('#personal-order').onchange = () => { limit = 48; render(); };
+  function saveBrowse(){
+    try{localStorage.setItem('lc-personal-view-'+owner,JSON.stringify({mode:browseMode,type:mediaType}));}catch(_){}
+    limit=48;closeContext();render();
+  }
+  $('#personal-mode-browse').onclick=()=>{browseMode='browse';saveBrowse();};
+  $('#personal-mode-all').onclick=()=>{browseMode='all';saveBrowse();};
+  $('#personal-type').onchange=event=>{mediaType=event.target.value;saveBrowse();};
   $('#personal-next-page').onclick = () => {
     const start = limit;
     limit += 48;
@@ -401,17 +483,13 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
       load();
     } catch (error) { $('#personal-item-error').textContent = error.message; }
   };
-  $('#personal-item-remove').onclick = async event => {
-    if (event.target.textContent === 'Remove from library') {
-      event.target.textContent = 'Confirm removal';
-      $('#personal-item-error').textContent = selected.source === 'master' ? 'This hides the file. The original remains in its server folder.' : 'This removes the imported copy from your profile.';
-      return;
-    }
+  $('#personal-remove-cancel').onclick=()=>removeDialog.close();
+  $('#personal-remove-confirm').onclick = async () => {
     try {
       await send('/api/personal/manage', {action: 'remove', id: selected.id});
-      details.close();
+      removeDialog.close();
       load();
-    } catch (error) { $('#personal-item-error').textContent = error.message; }
+    } catch (error) { $('#personal-remove-error').textContent = error.message; }
   };
   $('#personal-photo-close').onclick = () => photo.close();
   $('#personal-photo-previous').onclick = () => showPhoto(-1);
@@ -432,8 +510,10 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
   });
   return {
     setOwner,
-    enter() { if (!catalog || catalog.master) load(); else refreshArt(0); },
-    leave() { clearTimeout(artTimer); cancelNext(); },
+    enter() { if (!catalog) load(); else if(Date.now()-lastRefresh>12000)load(true); else refreshArt(0); },
+    leave() { clearTimeout(artTimer); cancelNext(); closeContext(); },
+    refresh() { if (!document.querySelector('dialog[open]') && !document.querySelector('.personal-context') && Date.now()-lastRefresh>12000) return load(true); },
+    importing() {return Boolean(transfer);},
     find(id) { return catalog?.items.find(item => item.id === id); },
     queue() { return visible.filter(item => item.kind === 'video' && item.preview); },
     original, nextVideo, cancelNext,

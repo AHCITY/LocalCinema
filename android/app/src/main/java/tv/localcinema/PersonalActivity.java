@@ -49,6 +49,8 @@ public final class PersonalActivity extends Activity {
   private boolean loading, autoplay, managementAvailable;
   private String folder = "", search = "";
   private int order;
+  private boolean allMedia;
+  private String mediaType;
   private int listPosition;
   private JSONObject download;
   private LinearLayout root;
@@ -70,6 +72,8 @@ public final class PersonalActivity extends Activity {
     epoch = app.epoch;
     if (owner == null) { finish(); return; }
     order = app.store.getInt("personal:sort:" + owner.serverId + ":" + owner.profileId, 0);
+    allMedia = app.store.getBoolean(viewKey("all"), false);
+    mediaType = app.store.getString(viewKey("type"), "");
     if (state != null) {
       folder = state.getString("folder", "");
       search = state.getString("search", "");
@@ -223,6 +227,8 @@ public final class PersonalActivity extends Activity {
 
   private void setStatus(String value) { status.setText(value); }
 
+  private String viewKey(String setting){return "personal:"+setting+":"+owner.serverId+":"+owner.profileId;}
+
   static String title(JSONObject item) {
     return item.optString("title", item.optString("name", "Untitled"));
   }
@@ -247,10 +253,20 @@ public final class PersonalActivity extends Activity {
     listPosition = 0;
     entries.clear();
     shownFolders.clear();
-    if (!folder.isEmpty()) shownFolders.add("..");
+    if (!allMedia && !folder.isEmpty()) shownFolders.add("..");
     TreeSet<String> children = new TreeSet<String>((a, b) -> PersonalFolder.natural(a, b));
     String prefix = folder.isEmpty() ? "" : folder + "/";
-    for (String path : folders) {
+    java.util.Collection<String> relevant = folders;
+    if (!allMedia && !mediaType.isEmpty()) {
+      relevant = new java.util.HashSet<>();
+      for (JSONObject item : catalog) {
+        if (!mediaType.equals(item.optString("kind"))) continue;
+        String path = item.optString("folder");
+        while (!path.isEmpty() && relevant.add(path))
+          path = path.substring(0, Math.max(0, path.lastIndexOf('/')));
+      }
+    }
+    if (!allMedia) for (String path : relevant) {
       if (!path.startsWith(prefix) || path.length() <= prefix.length()) continue;
       int separator = path.indexOf('/', prefix.length());
       String child = separator < 0 ? path : path.substring(0, separator);
@@ -258,7 +274,8 @@ public final class PersonalActivity extends Activity {
     }
     shownFolders.addAll(children);
     for (JSONObject item : catalog) {
-      if (!folder.equals(item.optString("folder"))) continue;
+      if (!allMedia && !folder.equals(item.optString("folder"))) continue;
+      if (!mediaType.isEmpty() && !mediaType.equals(item.optString("kind"))) continue;
       if (search.isEmpty() || title(item).toLowerCase(Locale.ROOT).contains(search)
           || item.optString("name").toLowerCase(Locale.ROOT).contains(search)) entries.add(item);
     }
@@ -266,27 +283,39 @@ public final class PersonalActivity extends Activity {
     if (order == 2) Collections.sort(entries, (a, b) -> Double.compare(b.optDouble("added", 0), a.optDouble("added", 0)));
     adapter.notifyDataSetChanged();
     if (adapter.getCount() > 0) list.setSelection(Math.min(selected, adapter.getCount() - 1));
-    breadcrumb.setText(folder.isEmpty() ? "Your collection" : folder.replace("/", " / "));
+    breadcrumb.setText(allMedia ? "All media" : folder.isEmpty() ? "Your collection" : folder.replace("/", " / "));
     setStatus(indexPending ? "Indexing your media…" : folderOffline ? "The server folder is unavailable."
         : entries.isEmpty() && children.isEmpty()
-        ? search.isEmpty() ? "No media here yet. Import a file or select a folder." : "No results in this folder."
+        ? search.isEmpty() && mediaType.isEmpty() ? "No media here yet. Import a file or select a folder." : "No matching media."
         : search.isEmpty() ? "" : "Search · " + search);
   }
 
   private void options() {
     if (busy) return;
     new CinemaDialog.Builder(this).setTitle("Personal Media options")
-        .setItems(new String[] {"Refresh", "Search this folder", "Sort", autoplay ? "Autoplay · On" : "Autoplay · Off"},
+        .setItems(new String[] {"Refresh", allMedia ? "Search all media" : "Search this folder", "Sort",
+            autoplay ? "Autoplay · On" : "Autoplay · Off", allMedia ? "View · All Media" : "View · Browse",
+            "Media type · " + (mediaType.equals("photo") ? "Photos" : mediaType.equals("video") ? "Videos" : "All Types")},
             (dialog, position) -> {
               if (position == 0) { refreshTries = 0; load(); }
-              else if (position == 1) editText("Search this folder", search, value -> { search = value.toLowerCase(Locale.ROOT); renderCatalog(true); });
-              else if (position == 2) new CinemaDialog.Builder(this).setTitle("Sort this folder")
+              else if (position == 1) editText(allMedia?"Search all media":"Search this folder", search, value -> { search = value.toLowerCase(Locale.ROOT); renderCatalog(true); });
+              else if (position == 2) new CinemaDialog.Builder(this).setTitle("Sort media")
                   .setItems(new String[] {"Library order", "Title", "Newest first"},
                       (sort, item) -> {
                         order = item;
                         app.store.edit().putInt("personal:sort:" + owner.serverId + ":" + owner.profileId, order).apply();
                         renderCatalog(true);
                       }).show();
+              else if (position == 4) new CinemaDialog.Builder(this).setTitle("View")
+                  .setItems(new String[]{"Browse","All Media"},(choice,item)->{
+                    allMedia=item==1;search="";
+                    app.store.edit().putBoolean(viewKey("all"),allMedia).apply();renderCatalog(true);
+                  }).show();
+              else if (position == 5) new CinemaDialog.Builder(this).setTitle("Media type")
+                  .setItems(new String[]{"All Types","Photos","Videos"},(choice,item)->{
+                    mediaType=new String[]{"","photo","video"}[item];
+                    app.store.edit().putString(viewKey("type"),mediaType).apply();renderCatalog(true);
+                  }).show();
               else if (managementAvailable) manage(Api.object("action", "autoplay", "enabled", !autoplay));
               else setStatus("Update LocalCinema Server to save autoplay preferences.");
             }).show();

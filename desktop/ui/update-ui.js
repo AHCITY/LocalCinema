@@ -8,12 +8,18 @@
   const byId = id => document.getElementById('updates-' + id);
   const toggle = byId('toggle'), dialog = byId('dialog');
   const status = byId('status'), progress = byId('progress');
-  let timer;
+  let timer, reminded;
   async function refresh() {
     try {
       const state = await action('state');
       const release = state.release;
       toggle.textContent = release ? 'Update available' : 'Check for updates';
+      if (release && reminded!==release.version && !document.hidden && !document.querySelector('dialog[open]')) {
+        reminded=release.version;
+        dialog.showModal();
+        clearInterval(timer);
+        timer=setInterval(refresh,950);
+      }
       if (!dialog.open) return;
       status.textContent = state.message || ({
         checking:'Checking GitHub…', current:'You’re up to date.',

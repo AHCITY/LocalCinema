@@ -248,6 +248,8 @@ class Library:
         self.sequence = {}
         self.scan_state = "Waiting for first scan"
         self.scan_guard = threading.Lock()
+        self.next_live_scan = 0
+        self.live_scan_running = False
         self.report = lambda *_: None
 
     def queue_thumbnail(self, item):
@@ -297,7 +299,26 @@ class Library:
                 self.report("Warning", "Main Library scan could not access the configured folder.")
                 raise
             self.scan_state = "Up to date"
+            self.next_live_scan = time.monotonic() + 45
             return videos
+
+    def refresh_live(self):
+        """Share one background filesystem scan among interested clients."""
+        with self.lock:
+            if not self.live_scan_running and time.monotonic() >= self.next_live_scan:
+                self.live_scan_running = True
+                self.next_live_scan = time.monotonic() + 45
+                threading.Thread(target=self._live_scan, name="library-live", daemon=True).start()
+        return self.refresh_artwork()
+
+    def _live_scan(self):
+        try:
+            self.scan()
+        except OSError:
+            pass
+        finally:
+            with self.lock:
+                self.live_scan_running = False
 
     def ordered_items(self):
         return [{**item, "sequence": self.sequence[key]} if key in self.sequence else item
@@ -680,8 +701,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/library":
             try:
                 artwork_only = parsed.query == 'artwork=1'
-                videos = self.library.refresh_artwork() if artwork_only else self.library.scan()
-                return self.send_json({"videos": videos})
+                videos = (self.library.refresh_live() if parsed.query == 'live=1' else
+                          self.library.refresh_artwork() if artwork_only else self.library.scan())
+                return self.send_json({"videos": videos, "serverName": getattr(self.server, "display_name", "LocalCinema")})
             except OSError:
                 return self.send_json({"error": "The configured media folder is unavailable."}, 500)
         if path.startswith('/api/download/'):
