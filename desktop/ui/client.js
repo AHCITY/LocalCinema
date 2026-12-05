@@ -6,6 +6,59 @@ const status = $('#discovery-status');
 const error = $('#connection-error');
 let connecting = false;
 let searchEpoch = 0;
+let remembered = null;
+
+function deviceIcon(type) {
+  const shapes = {
+    computer: 'M3 4h18v12H3z M8 21h8 M12 16v5',
+    laptop: 'M5 5h14v12H5z M5 17l-3 3h20l-3-3',
+    phone: 'M7 2h10v20H7z M11 18h2',
+    tv: 'M3 5h18v14H3z M7 22h10',
+    server: 'M3 4h18v7H3z M3 13h18v7H3z M7 8h.1 M7 17h.1'
+  };
+  const icon = document.createElement('span');
+  icon.className = 'server-device-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.5');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  path.setAttribute('d', Object.prototype.hasOwnProperty.call(shapes, type) ? shapes[type] : shapes.server);
+  svg.append(path);
+  icon.append(svg);
+  return icon;
+}
+
+function serverRow(server) {
+  const row = document.createElement('div');
+  row.className = 'server-result';
+  const info = document.createElement('div');
+  info.className = 'server-description';
+  const name = document.createElement('strong');
+  name.textContent = server.name || 'LocalCinema';
+  const availability = document.createElement('small');
+  availability.textContent = remembered && remembered.id === server.id ? 'Available · Previously connected' : 'Available on your network';
+  info.append(name, availability);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'secondary';
+  button.textContent = 'Connect';
+  button.setAttribute('aria-label', 'Connect to ' + name.textContent);
+  button.onclick = () => connect(server);
+  const details = document.createElement('details');
+  details.className = 'server-address-details';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Address';
+  const address = document.createElement('span');
+  address.textContent = server.url;
+  details.append(summary, address);
+  row.append(deviceIcon(server.device), info, button, details);
+  return row;
+}
 
 async function request(action, value) {
   const result = await window.pywebview.api.request(action, value);
@@ -57,20 +110,12 @@ async function search(auto = false) {
   try {
     const {servers} = await request('discover');
     if (epoch !== searchEpoch) return;
-    for (const server of servers) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'server-choice';
-      const address = document.createElement('span');
-      address.textContent = server.url;
-      const action = document.createElement('span');
-      action.textContent = 'Connect';
-      button.append(address, action);
-      button.onclick = () => connect(server);
-      results.append(button);
-    }
+    for (const server of servers) results.append(serverRow(server));
     showDiscovery(servers.length ? 'Choose a server below.' : 'No servers found on your network.');
-    if (auto && servers.length === 1) connect(servers[0]);
+    const previous = remembered && servers.find(server => server.id === remembered.id);
+    if (auto && (previous || !remembered && servers.length === 1)) connect(previous || servers[0]);
+    if (location.hash === '#offline' && !servers.length)
+      showError('Your server went offline. Start it again, then choose Reconnect or search the network.');
   } catch (failure) {
     if (epoch !== searchEpoch) return;
     showDiscovery('Discovery is unavailable.');
@@ -97,10 +142,14 @@ window.addEventListener('pywebviewready', async () => {
   }
   $('.version').textContent = 'v' + state.version;
   if (state.lastServer) {
+    remembered = state.lastServer;
     $('#address').value = state.lastServer.url;
-    $('#saved-address').textContent = state.lastServer.url;
+    $('#saved-address').textContent = state.lastServer.name || 'LocalCinema';
     $('#saved-server').classList.remove('hidden');
-    $('#reconnect').onclick = () => connect(state.lastServer);
+    $('#reconnect').onclick = async () => {
+      await search(true);
+      if (!connecting && !results.childElementCount) connect(state.lastServer);
+    };
   }
   search(location.hash !== '#choose');
 });

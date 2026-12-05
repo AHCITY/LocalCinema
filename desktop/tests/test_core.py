@@ -49,6 +49,40 @@ class DesktopTests(unittest.TestCase):
             self.assertIsInstance(manager.config['data'], str)
             self.assertFalse(manager.config['autostart'])
             self.assertIsNone(manager.config['lastServer'])
+
+    def test_server_name_preserves_library_and_rejects_controls(self):
+        before = self.manager.config['media']
+        self.assertEqual(self.manager.rename('  Living   Room 2  '), 'Living Room 2')
+        for value in ('', 'A\u200bB', '\tRoom', 'Room/TV', 'A' * 33):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.manager.rename(value)
+        recovered = Manager(self.manager.home)
+        self.assertEqual(recovered.config['serverName'], 'Living Room 2')
+        self.assertEqual(recovered.config['media'], before)
+
+    def test_private_server_management_rename_and_logs(self):
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            port = probe.getsockname()[1]
+        self.manager.save({'port': port})
+        self.manager.rename('First Room')
+        self.manager.start()
+        address = f'http://127.0.0.1:{port}'
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline and not self.manager.state()['online']:
+            time.sleep(.05)
+        initial = verify_server(address)
+        self.assertEqual(initial['name'], 'First Room')
+        self.assertEqual(initial['device'], 'computer')
+        self.manager.rename('Cinema 2')
+        self.assertEqual(self.manager.admin('profiles'), [])
+        self.assertEqual(verify_server(address, initial['id'])['name'], 'Cinema 2')
+        self.assertEqual(self.manager.admin('status')['items'], 0)
+        self.manager.stop()
+        events = self.manager.diagnostics()['entries']
+        self.assertTrue(any('listening' in item['message'] for item in events))
+        self.assertTrue(any('stopped' in item['message'] for item in events))
+        self.assertNotIn(str(self.manager.home), json.dumps(events))
     def test_failed_save_does_not_mutate_config(self):
         before = copy.deepcopy(self.manager.config)
         with self.assertRaises(ValueError):

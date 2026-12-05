@@ -263,7 +263,10 @@ public final class MainActivity extends Activity {
                     if (result.size() == 1) useServer(result.get(0));
                     else if (result.size() > 1) {
                       String[] labels = new String[result.size()];
-                      for (int i = 0; i < labels.length; i++) labels[i] = result.get(i).url;
+                      for (int i = 0; i < labels.length; i++) {
+                        Discovery.Server server = result.get(i);
+                        labels[i] = server.name + "  ·  " + server.url;
+                      }
                       new CinemaDialog.Builder(MainActivity.this)
                           .setTitle("Choose your server")
                           .setItems(
@@ -681,6 +684,9 @@ public final class MainActivity extends Activity {
               return compareNumbers(b.raw.optDouble("modified"), a.raw.optDouble("modified"));
             if (sort.equals("Top rated"))
               return compareNumbers(b.meta.optDouble("rating", 0), a.meta.optDouble("rating", 0));
+            int rank = compareNumbers(a.raw.optDouble("sequence", Double.MAX_VALUE),
+                b.raw.optDouble("sequence", Double.MAX_VALUE));
+            if (rank != 0) return rank;
             return a.title.compareToIgnoreCase(b.title);
           }
         });

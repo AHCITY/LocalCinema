@@ -71,6 +71,8 @@ class HTTPProfiles(unittest.TestCase):
         self.assertEqual(status,409)
         self.assertEqual(self.request('/api/preferences',cookie=users[1][1],owner=users[0][0])[0],409)
         self.assertEqual(self.request('/api/preferences',{'settings':{'volume':0}},users[0][1])[0],409)
+        self.assertEqual(self.request('/api/preferences', {'settings':{'volume':0}}, users[0][1], users[0][0],
+                                      extra={'Origin':'http://127.0.0.1:1'})[0], 403)
         self.assertEqual(self.request('/api/preferences')[0],401)
         # Persistence through process-like reload, without sharing mutable dictionaries.
         self.http.profile_data=server.normalize_profile_store(json.loads(server.PROFILES_FILE.read_text()))
@@ -139,17 +141,25 @@ class HTTPProfiles(unittest.TestCase):
         self.assertEqual(self.request('/api/personal', cookie=cookie)[2]['items'], [])
         with ThreadPoolExecutor(max_workers=2) as pool:
             copies = list(pool.map(lambda _: upload(cookie, owner), range(2)))
-        self.assertEqual([code for code, _ in copies], [201, 201])
-        first, second = [entry for _, entry in copies]
-        self.assertNotEqual(first['id'], second['id'])
+        self.assertEqual(sorted(code for code, _ in copies), [200, 201])
+        first = next(entry for code, entry in copies if code == 201)
+        second = next(entry for code, entry in copies if code == 200)
+        self.assertEqual(first['id'], second['id'])
+        self.assertTrue(second['duplicate'])
         self.assertEqual(first['name'], name)
         path = '/personal-file/' + first['id']
         self.assertEqual(self.request(path, cookie=users[1][1])[0], 404)
+        self.assertEqual(self.request(path, cookie=cookie, owner=users[1][0])[0], 404)
         code, headers, content = self.request(path, cookie=cookie, extra={'Range': 'bytes=10-19'})
         self.assertEqual((code, headers['Content-Type'], content), (206, 'video/mp4', payload[10:20]))
         code, headers, content = self.request(path+'?download=1', cookie=cookie)
         self.assertEqual((code, content), (200, payload))
         self.assertIn(quote(name), headers['Content-Disposition'])
+        action = {'action': 'rename', 'id': first['id'], 'title': 'Family holiday'}
+        self.assertEqual(self.request('/api/personal/manage', action, cookie=cookie)[0], 409)
+        self.assertEqual(self.request('/api/personal/manage', action, cookie=users[1][1], owner=users[1][0])[0], 404)
+        self.assertEqual(self.request('/api/personal/manage', action, cookie=cookie, owner=owner)[0], 200)
+        self.assertEqual(self.request('/api/personal', cookie=cookie)[2]['items'][0]['title'], 'Family holiday')
         _, vector = upload(cookie, owner, b'<svg>fixture</svg>', '/api/personal?name=vector.svg')
         self.assertFalse(vector['preview'])
         self.assertEqual(self.request('/personal-file/'+vector['id'], cookie=cookie)[1]['Content-Type'], 'application/octet-stream')

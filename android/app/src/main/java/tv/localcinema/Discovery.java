@@ -7,11 +7,17 @@ import org.json.*;
 /** Three small broadcasts, unicast replies, no subnet or port scan. API 14+. */
 public final class Discovery {
   public static final class Server {
-    public final String url, id;
+    public final String url, id, name, device;
 
     Server(String u, String i) {
+      this(u, i, "LocalCinema", "server");
+    }
+
+    Server(String u, String i, String n, String d) {
       url = u;
       id = i;
+      name = n;
+      device = d;
     }
   }
 
@@ -23,7 +29,11 @@ public final class Discovery {
         || !"ready".equals(j.optString("status"))
         || !j.optString("serverId").matches("[a-f0-9]{32}"))
       throw new Exception("Not a compatible LocalCinema server.");
-    return new Server(base, j.getString("serverId"));
+    String name = j.optString("name");
+    if (!name.matches("[\\p{L}\\p{Nd} ]{1,32}")) name = "LocalCinema";
+    String device = j.optString("device");
+    if (!device.matches("computer|laptop|phone|tv")) device = "server";
+    return new Server(base, j.getString("serverId"), name, device);
   }
 
   public static List<Server> find(String remembered, String wantedId) throws Exception {

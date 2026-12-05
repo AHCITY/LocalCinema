@@ -6,9 +6,11 @@ import os
 from pathlib import Path
 import sys
 import threading
+import webbrowser
 import webview
 from connection import VERSION, user_home, atomic_json, discover, verify_server
 from native import attach_fullscreen
+from updates import Updates
 
 
 def desktop():
@@ -30,6 +32,7 @@ def desktop():
     except (OSError, ValueError):
         pass
     closed = threading.Event()
+    updater = Updates(home, root)
     class Api:
         def __init__(self):
             self.home_url = None
@@ -42,6 +45,26 @@ def desktop():
             if not self.home_url or window.get_current_url().split('#')[0] != self.home_url:
                 raise PermissionError('Only the connection screen can manage this connection.')
             try:
+                if action == 'update_state':
+                    return {'ok': True, **updater.state()}
+                if action == 'update_check':
+                    updater.check(manual=True)
+                    return {'ok': True}
+                if action == 'update_page':
+                    state = updater.state()
+                    webbrowser.open((state['release'] or {}).get('page', state['releasesUrl']))
+                    return {'ok': True}
+                if action == 'update_download':
+                    if (Path(sys.executable).resolve().parent.parent / 'Server' / 'LocalCinema.Server.exe').is_file():
+                        raise ValueError('Use LocalCinema Server to update this App + Server installation.')
+                    updater.download()
+                    return {'ok': True}
+                if action == 'update_install':
+                    if (Path(sys.executable).resolve().parent.parent / 'Server' / 'LocalCinema.Server.exe').is_file():
+                        raise ValueError('Use LocalCinema Server to update this App + Server installation.')
+                    updater.install()
+                    threading.Timer(.5, window.destroy).start()
+                    return {'ok': True}
                 if action == 'state':
                     with self.lock:
                         return {'ok': True, 'version': VERSION, **config}
@@ -73,7 +96,7 @@ def desktop():
         width=1280, height=800, min_size=(800,560), background_color='#101010')
     attach_fullscreen(window)
     def loaded():
-        url = window.get_current_url().split('#')[0]
+        url = (window.get_current_url() or '').split('#')[0]
         if api.home_url is None:
             api.home_url = url
             api.ready.set()
@@ -81,20 +104,25 @@ def desktop():
             # A connection action only: no administrator methods exist in this client.
             window.run_js("""if(!window.__lcConnectionKey){window.__lcConnectionKey=true;const style=document.createElement('style');style.textContent='#refresh,.card .more{display:none!important}';document.head.appendChild(style);addEventListener('keydown',e=>{if(e.ctrlKey&&e.shiftKey&&e.code==='KeyS'){e.preventDefault();window.pywebview.api.request('home').then(r=>location.assign(r.url));}});const header=document.querySelector('.top-actions')||document.querySelector('body>header');if(header){const b=document.createElement('button');b.type='button';b.textContent='Change server';b.title='Change server (Ctrl+Shift+S)';b.className='desktop-connection icon-button';b.onclick=()=>window.pywebview.api.request('home').then(r=>location.assign(r.url));header.appendChild(b);}}""")
     window.events.loaded += loaded
-    window.events.closed += lambda: closed.set()
+    def close():
+        closed.set()
+        updater.stop.set()
+    window.events.closed += close
     def monitor():
+        updater.start()
         failures = 0
-        while not closed.wait(12):
+        while not closed.wait(5):
             last = config.get('lastServer')
-            if not last or not api.home_url or window.get_current_url().split('#')[0] == api.home_url:
+            if not last or not api.home_url or (window.get_current_url() or '').split('#')[0] == api.home_url:
+                failures = 0
                 continue
             try:
                 verify_server(last['url'], last.get('id'))
                 failures = 0
             except (OSError, ValueError):
                 failures += 1
-                if failures >= 3:
-                    window.load_url(api.home_url)
+                if failures >= 2:
+                    window.load_url(api.home_url + '#offline')
                     failures = 0
     # Persistent server cookies use the server's origin; setup itself needs no fixed port.
     webview.settings['DEFAULT_HTTP_PORT'] = 0

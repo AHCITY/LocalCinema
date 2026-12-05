@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import math
 import shutil
 import socket
@@ -242,6 +245,10 @@ class Library:
         self.thumbnail_jobs = {}
         self.thumbnail_worker = None
         self.ffmpeg = shutil.which("ffmpeg")
+        self.sequence = {}
+        self.scan_state = "Waiting for first scan"
+        self.scan_guard = threading.Lock()
+        self.report = lambda *_: None
 
     def queue_thumbnail(self, item):
         """One bounded worker; never decode during an HTTP image request or scrolling."""
@@ -272,14 +279,31 @@ class Library:
                     if signature == file_signature({"size": current.st_size, "modified": current.st_mtime}):
                         temporary.replace(target)
                         target.with_suffix(".signature").write_text(signature, encoding="ascii")
-                    break
+                    return
+            self.report("Warning", "Could not generate a Main Library thumbnail.")
         except (OSError, ValueError, subprocess.TimeoutExpired):
-            pass
+            self.report("Warning", "Main Library thumbnail generation failed or timed out.")
         finally:
             if 'temporary' in locals():
                 temporary.unlink(missing_ok=True)
 
     def scan(self) -> list[dict]:
+        with self.scan_guard:
+            self.scan_state = "Indexing media"
+            try:
+                videos = self.scan_files()
+            except OSError:
+                self.scan_state = "Media folder unavailable"
+                self.report("Warning", "Main Library scan could not access the configured folder.")
+                raise
+            self.scan_state = "Up to date"
+            return videos
+
+    def ordered_items(self):
+        return [{**item, "sequence": self.sequence[key]} if key in self.sequence else item
+                for key, item in self.items.items()]
+
+    def scan_files(self) -> list[dict]:
         found = {}
         if not self.root.is_dir():
             raise FileNotFoundError(f"Media folder does not exist: {self.root}")
@@ -326,7 +350,7 @@ class Library:
                 found[key] = item
         with self.lock:
             self.items = found
-            return list(found.values())
+            return self.ordered_items()
 
     def refresh_artwork(self) -> list[dict]:
         """Publish completed thumbnail jobs from the current catalog without walking the media root."""
@@ -347,7 +371,7 @@ class Library:
                     except OSError:
                         pass
                 self.items[key] = updated
-            return list(self.items.values())
+            return self.ordered_items()
 
     def get(self, key: str) -> dict | None:
         with self.lock:
@@ -455,17 +479,45 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
     # Windows SO_REUSEADDR can let two servers accept the same LAN endpoint.
     # Exclusive binding makes a second launcher fail instead of mixing sessions.
     allow_reuse_address = os.name != "nt"
+    personal_store_lock = threading.Lock()
+
+    def __init__(self, *args, **kwargs):
+        self.transfer_lock = threading.Lock()
+        self.transfers = {}
+        super().__init__(*args, **kwargs)
 
     def server_bind(self):
         if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
+    def get_personal_store(self):
+        with self.personal_store_lock:
+            store = getattr(self, 'personal_store', None)
+            if store is None:
+                store = self.personal_store = personal_media.Store(DATA_DIR)
+            return store
+
+    def server_close(self):
+        store = getattr(self, 'personal_store', None)
+        if store:
+            store.close()
+        super().server_close()
+
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "LocalCinema/1.0"
 
     def log_message(self, fmt, *args):
+        if len(args) > 1 and str(args[1]).isdigit():
+            code = int(args[1])
+            path = self.path.partition('?')[0]
+            report = getattr(self.server, "report", None)
+            if report and code >= 500:
+                label = "Media stream" if path.startswith(('/media/', '/personal-file/')) else "Server request"
+                report("Warning" if code == 503 else "Error", f"{label} returned HTTP {code}.")
+            elif report and code == 200 and self.command == "POST" and path == "/api/profile/login":
+                report("Info", "A client signed in to a profile.")
         if getattr(self.server, "verbose", False) or (len(args) > 1 and str(args[1]).isdigit() and int(args[1]) >= 500):
             print("[%s] %s" % (self.log_date_time_string(), fmt % args), flush=True)
 
@@ -554,10 +606,28 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self):
+        path = self.path.partition('?')[0]
+        if (self.command != 'GET' or not path.startswith(('/media/', '/personal-file/'))
+                or not hasattr(self.server, 'transfer_lock')):
+            return self.get_resource()
+        peer = self.client_address[0]
+        with self.server.transfer_lock:
+            self.server.transfers[peer] = self.server.transfers.get(peer, 0) + 1
+        try:
+            return self.get_resource()
+        finally:
+            with self.server.transfer_lock:
+                self.server.transfers[peer] -= 1
+                if self.server.transfers[peer] == 0:
+                    del self.server.transfers[peer]
+
+    def get_resource(self):
         parsed = urllib.parse.urlsplit(self.path)
         path = urllib.parse.unquote(parsed.path)
         if path == "/api/health":
-            return self.send_json(discovery_health(getattr(self.server, "server_id", ""), self.server.server_port))
+            return self.send_json(discovery_health(getattr(self.server, "server_id", ""), self.server.server_port,
+                                                   getattr(self.server, "display_name", "LocalCinema"),
+                                                   getattr(self.server, "device_type", "server")))
         if path in ("/", "/index.html"):
             return self.serve_static("index.html", "text/html; charset=utf-8")
         if path == "/brand.png":
@@ -568,7 +638,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.serve_file(APP_DIR / "avatars" / f"{avatar}.svg", "image/svg+xml", cache_ttl=86400)
         if path in ("/legacy.html", "/personal.html"):
             return self.serve_static(path[1:], "text/html; charset=utf-8")
-        if path in ("/app.css", "/app.js", "/player.css", "/bootstrap.js", "/legacy.js", "/personal.css", "/personal.js"):
+        if path in ("/app.css", "/app.js", "/player.css", "/bootstrap.js", "/legacy.js", "/personal.css", "/personal.js", "/personal-library.js"):
             return self.serve_static(path[1:], "text/css; charset=utf-8" if path.endswith("css") else "text/javascript; charset=utf-8")
         if path.startswith("/vendor/"):
             vendor_root = (APP_DIR / "vendor").resolve()
@@ -585,15 +655,26 @@ class Handler(BaseHTTPRequestHandler):
         if not profile:
             return self.send_json({"error": "Choose a profile to continue."}, 401)
         if path == '/api/personal':
+            if self.headers.get('X-Profile-ID', profile['id']) != profile['id']:
+                return self.send_json({'error': 'Your profile changed. Open Personal Media again.'}, 409)
             return self.send_json({'profileId': profile['id'], 'profileName': profile['name'],
                                    'limit': personal_media.MAX_BYTES,
-                                   'items': personal_media.catalog(DATA_DIR, profile['id'])})
+                                   **self.server.get_personal_store().view(profile['id'])})
+        if path.startswith('/personal-thumb/'):
+            if self.headers.get('X-Profile-ID', profile['id']) != profile['id']:
+                return self.empty_not_found()
+            key = path.removeprefix('/personal-thumb/')
+            version = urllib.parse.parse_qs(parsed.query).get('v', [None])[0]
+            thumb = self.server.get_personal_store().thumbnail(profile['id'], key, version)
+            return self.serve_file(thumb, 'image/jpeg') if thumb else self.empty_not_found()
         if path.startswith('/personal-file/'):
-            item = personal_media.original(DATA_DIR, profile['id'], path.removeprefix('/personal-file/'))
+            if self.headers.get('X-Profile-ID', profile['id']) != profile['id']:
+                return self.empty_not_found()
+            item = self.server.get_personal_store().original(profile['id'], path.removeprefix('/personal-file/'))
             if not item:
                 return self.empty_not_found()
             entry, source = item
-            download = not entry['preview'] or parsed.query == 'download=1'
+            download = not entry['preview'] or urllib.parse.parse_qs(parsed.query).get('download') == ['1']
             return self.serve_file(source, 'application/octet-stream' if download else entry['mime'],
                                    ranges=True, download_name=entry['name'] if download else None)
         if path == "/api/library":
@@ -692,6 +773,17 @@ class Handler(BaseHTTPRequestHandler):
         return self.send_error(404)
 
     def do_POST(self):
+        origin = self.headers.get('Origin')
+        if origin:
+            try:
+                source = urllib.parse.urlsplit(origin)
+                allowed = source.scheme in ('http', 'https') and source.netloc.casefold() == self.headers.get('Host', '').casefold()
+            except ValueError:
+                allowed = False
+            if not allowed:
+                self.close_connection = True
+                self.discard_rejected_body()
+                return self.send_json({'error': 'Open LocalCinema at the server address to make changes.'}, 403)
         parsed = urllib.parse.urlsplit(self.path)
         path = parsed.path
         if path == '/api/personal':
@@ -766,6 +858,18 @@ class Handler(BaseHTTPRequestHandler):
         profile = self.session_profile()
         if not profile:
             return self.send_json({"error": "Choose a profile to continue."}, 401)
+        if path == '/api/personal/manage':
+            if self.headers.get('X-Profile-ID') != profile['id']:
+                return self.send_json({'error': 'Your profile changed. Open Personal Media again.'}, 409)
+            try:
+                result = self.server.get_personal_store().manage(profile['id'], json.loads(body))
+                return self.send_json(result)
+            except personal_media.UploadError as error:
+                return self.send_json({'error': str(error)}, error.status)
+            except (ValueError, TypeError):
+                return self.send_json({'error': 'Invalid Personal Media action.'}, 400)
+            except OSError:
+                return self.send_json({'error': 'Unable to save this change. Check the server storage.'}, 507)
         if path in ("/api/tmdb/search", "/api/tmdb/select"):
             try:
                 data = json.loads(body.decode("utf-8"))
@@ -955,23 +1059,52 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection=True
         finally:manager.slots.release()
 
+    def discard_rejected_body(self):
+        raw = self.headers.get('Content-Length', '')
+        if not re.fullmatch(r'[0-9]{1,7}', raw):
+            return
+        remaining = int(raw)
+        if not 0 < remaining <= 1024 * 1024:
+            return
+        # A TCP reset on close can discard the error response if input is unread.
+        timeout = self.connection.gettimeout()
+        deadline = time.monotonic() + .25
+        try:
+            while remaining:
+                budget = deadline - time.monotonic()
+                if budget <= 0:
+                    break
+                self.connection.settimeout(budget)
+                received = self.rfile.read1(min(65536, remaining))
+                if not received:
+                    break
+                remaining -= len(received)
+        except OSError:
+            pass
+        finally:
+            self.connection.settimeout(timeout)
+
     def upload_personal(self, query):
         self.close_connection = True
-        profile = self.session_profile()
-        if not profile:
-            return self.send_json({'error': 'Sign in to upload to Personal Media.'}, 401)
-        if self.headers.get('X-Profile-ID') != profile['id']:
-            return self.send_json({'error': 'Your profile changed. Open Personal Media again.'}, 409)
         raw_length = self.headers.get('Content-Length', '')
         length = int(raw_length) if re.fullmatch(r'[0-9]{1,16}', raw_length) else None
-        filename = urllib.parse.parse_qs(query).get('name', [''])[0]
-        self.connection.settimeout(60)
+        profile = self.session_profile()
+        if not profile or self.headers.get('X-Profile-ID') != profile['id']:
+            self.discard_rejected_body()
+            message = 'Your profile changed. Open Personal Media again.' if profile else 'Sign in to upload to Personal Media.'
+            return self.send_json({'error': message}, 409 if profile else 401)
         try:
-            item = personal_media.receive(DATA_DIR, profile['id'], self.rfile, length, filename,
-                                          self.headers.get('Content-Type', ''))
-            return self.send_json(item, 201)
+            params = urllib.parse.parse_qs(query, max_num_fields=20)
+            filename = params.get('name', [''])[0]
+            folder = params.get('folder', [''])[0]
+            self.connection.settimeout(60)
+            item = self.server.get_personal_store().import_file(profile['id'], self.rfile, length, filename,
+                                                               self.headers.get('Content-Type', ''), folder)
+            return self.send_json(item, 200 if item.get('duplicate') else 201)
         except personal_media.UploadError as error:
             return self.send_json({'error': str(error)}, error.status)
+        except ValueError:
+            return self.send_json({'error': 'Invalid media upload parameters.'}, 400)
 
     def serve_file(self, path: Path, mime: str, ranges=False, cache_ttl=0, download_name=None):
         headers_sent = False
@@ -1105,7 +1238,111 @@ def startup_banner(host, port, root):
     print(f"  Media     {root}\n  Ctrl+C to stop.\n", flush=True)
 
 
-def main(stop_event=None, on_ready=None):
+def diagnostic_report():
+    path = os.environ.get("LOCALCINEMA_DIAGNOSTIC_FILE")
+    if not path:
+        return lambda *_: None
+    stream = RotatingFileHandler(path, maxBytes=131072, backupCount=1, encoding="utf-8")
+    logger = logging.getLogger("localcinema.server.events")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    logger.addHandler(stream)
+
+    def report(level, message):
+        logger.info(json.dumps({"time": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                                "level": level, "message": message}))
+
+    return report
+
+
+def admin_command(server, action, value):
+    """Control the owned backend from the server manager's private process files."""
+    library = server.library
+    fields = value if isinstance(value, dict) else {}
+    if action == "status":
+        with library.lock:
+            pending = sum(not job.done() for _, job in library.thumbnail_jobs.values())
+            result = {"items": len(library.items), "indexing": library.scan_state, "pending": pending}
+        with server.transfer_lock:
+            result["streamingDevices"] = len(server.transfers)
+        store = getattr(server, "personal_store", None)
+        result["activeImports"] = store.active_imports if store else 0
+        return result
+    if action == "rescan":
+        def rescan():
+            server.report("Info", "Main Library scan started.")
+            try:
+                library.scan()
+                server.report("Info", "Main Library scan finished.")
+            except OSError:
+                pass  # The scan records a diagnostic and status.
+        if library.scan_state != "Indexing media":
+            library.scan_state = "Indexing media"
+            threading.Thread(target=rescan, name="library-rescan", daemon=True).start()
+        return None
+    if action == "profiles":
+        with server.profile_lock:
+            return [{key: row[key] for key in ("id", "name")} for row in server.profile_data["profiles"]]
+    if action.startswith("personal-"):
+        owner = fields.get("profile")
+        with server.profile_lock:
+            valid = any(row["id"] == owner for row in server.profile_data["profiles"])
+        if not valid:
+            raise ValueError("Choose an existing profile first.")
+        store = server.get_personal_store()
+        if action == "personal-info":
+            return {"catalog": store.view(owner), "folder": personal_media.master_settings(DATA_DIR, owner),
+                    "usage": store.usage(owner)}
+        if action == "personal-folder":
+            personal_media.configure_master(DATA_DIR, owner, fields.get("path"))
+            store.invalidate(owner)
+            server.report("Info", "A personal collection folder was updated.")
+            return None
+        if action == "personal-order":
+            try:
+                return store.manage(owner, {"action": "order", "folder": fields.get("folder", ""),
+                                            "ids": fields.get("ids")})
+            except personal_media.UploadError as error:
+                raise ValueError(str(error)) from None
+        if action == "personal-cache":
+            return store.clear_cache(owner)
+        if action == "personal-thumbnail":
+            return admin_thumbnail(store.thumbnail(owner, fields.get("id")))
+    if action == "main-list":
+        with library.lock:
+            items = [{"id": row["id"], "title": (row.get("movie") or {}).get("title") or row["name"],
+                      "filename": row["filename"], "sequence": row.get("sequence")}
+                     for row in library.ordered_items()]
+        return sorted(items, key=lambda row: (row["sequence"] if row["sequence"] is not None else float("inf"),
+                                               row["title"].casefold(), row["id"]))
+    if action == "main-thumbnail":
+        item = library.get(fields.get("id"))
+        return admin_thumbnail(artwork_file(library.root, item) if item else None)
+    if action == "main-order":
+        ids = fields.get("ids")
+        if not isinstance(ids, list) or len(ids) > 100000 or any(not isinstance(key, str) for key in ids):
+            raise ValueError("Invalid media order.")
+        if len(set(ids)) != len(ids):
+            raise ValueError("Media can appear only once in the sequence.")
+        with library.lock:
+            if any(key not in library.items for key in ids):
+                raise ValueError("The library changed. Reload the list and try again.")
+            temporary = DATA_DIR / "library-order.pending"
+            temporary.write_text(json.dumps(ids), encoding="utf-8")
+            temporary.replace(DATA_DIR / "library-order.json")
+            library.sequence = {key: index for index, key in enumerate(ids)}
+        server.report("Info", "Main Library order was saved.")
+        return None
+    raise ValueError("Unknown server action.")
+
+
+def admin_thumbnail(path):
+    if path and path.suffix.lower() in IMAGE_TYPES and 0 < path.stat().st_size <= 256 * 1024:
+        return "data:" + IMAGE_TYPES[path.suffix.lower()] + ";base64," + base64.b64encode(path.read_bytes()).decode("ascii")
+    return None
+
+
+def main(stop_event=None, on_ready=None, on_start=None):
     parser = argparse.ArgumentParser(description="Local network media library")
     parser.add_argument("--media", default=os.environ.get("MEDIA_DIR", str(HOME_DIR)), help="Media directory (default: application folder)")
     parser.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"), help="Bind address")
@@ -1116,6 +1353,13 @@ def main(stop_event=None, on_ready=None):
     root = Path(args.media).expanduser().resolve()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     library = Library(root)
+    library.report = diagnostic_report()
+    try:
+        order = json.loads((DATA_DIR / "library-order.json").read_text(encoding="utf-8"))
+        if isinstance(order, list):
+            library.sequence = {key: index for index, key in enumerate(order) if isinstance(key, str)}
+    except (OSError, ValueError):
+        pass
     if not root.is_dir():
         raise FileNotFoundError(f'Media folder does not exist: {root}')
     try:
@@ -1141,6 +1385,7 @@ def main(stop_event=None, on_ready=None):
         metadata = {}
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     server.verbose = args.verbose
+    server.report = library.report
     server.library = library
     server.metadata = metadata
     server.metadata_lock = threading.RLock()
@@ -1157,12 +1402,16 @@ def main(stop_event=None, on_ready=None):
         server_id = uuid.uuid4().hex
         identity_file.write_text(server_id, encoding="ascii")
     server.server_id = server_id
+    server.display_name = os.environ.get("LOCALCINEMA_SERVER_NAME", "LocalCinema")
+    server.device_type = "computer" if on_start else "server"
     discovery = None
     if not args.no_discovery:
         try:
-            discovery = DiscoveryResponder(args.host, server.server_port, server_id)
+            discovery = DiscoveryResponder(args.host, server.server_port, server_id,
+                                           identity=lambda: (server.display_name, server.device_type))
             discovery.start()
         except OSError:
+            server.report("Warning", "LAN discovery could not bind. Manual connection remains available.")
             print("Automatic TV discovery is unavailable; saved/manual server addresses still work.", flush=True)
     threading.Thread(target=startup_banner, args=(args.host, args.port, root),
                      name='startup-banner', daemon=True).start()
@@ -1172,12 +1421,16 @@ def main(stop_event=None, on_ready=None):
             server.shutdown()
         threading.Thread(target=desktop_shutdown, name="desktop-shutdown", daemon=True).start()
     try:
+        if on_start is not None:
+            on_start(server)
         if on_ready is not None:
             on_ready()
+        server.report("Info", f"Server listening on port {server.server_port}.")
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nShutting down LocalCinema...")
     finally:
+        server.report("Info", "Server stopped.")
         if discovery:
             discovery.close()
         server.server_close()

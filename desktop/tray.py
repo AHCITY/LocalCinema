@@ -208,9 +208,7 @@ class ServerTray:
         self.quitting = True
         def stop():
             self.manager.close()
-            import webview
-            for owned_window in list(webview.windows):
-                owned_window.destroy()
+            self.window.destroy()
         threading.Thread(target=stop, daemon=True).start()
     def cleanup(self):
         self.ended.set()

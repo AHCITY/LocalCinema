@@ -4,6 +4,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import platform
 import secrets
 import shutil
 import socket
@@ -14,7 +15,7 @@ import time
 import urllib.parse
 import urllib.request
 
-from connection import VERSION, user_home, atomic_json, private_address, normalize_address, verify_server, local_ips, discover
+from connection import VERSION, user_home, atomic_json, private_address, normalize_address, verify_server, local_ips, discover, server_name
 
 
 class Manager:
@@ -27,7 +28,8 @@ class Manager:
             self.home.chmod(0o700)
         self.config_path = self.home / 'desktop.json'
         defaults = {'media': str(self.home / 'Library'), 'data': str(self.home / 'Server'),
-                    'port': 8000, 'autostart': False, 'lastServer': None, 'tools': '', 'trayNoticeShown': False}
+                    'port': 8000, 'autostart': False, 'lastServer': None, 'tools': '', 'trayNoticeShown': False,
+                    'serverName': ''}
         fresh = not self.config_path.exists()
         try:
             saved = json.loads(self.config_path.read_text(encoding='utf-8'))
@@ -42,6 +44,11 @@ class Manager:
                         defaults[key] = value
                     elif key == 'lastServer' and isinstance(value, dict) and isinstance(value.get('url'), str) and isinstance(value.get('id'), str):
                         defaults[key] = value
+                    elif key == 'serverName' and value:
+                        try:
+                            defaults[key] = server_name(value)
+                        except ValueError:
+                            pass
         except (OSError, ValueError, TypeError):
             pass
         self.config = defaults
@@ -49,6 +56,7 @@ class Manager:
         self.start_deadline = None
         self.command = command
         self.lock = threading.RLock()
+        self.admin_lock = threading.Lock()
         self.error = ''
         self.log_handle = None
         self.stop_file = None
@@ -87,6 +95,102 @@ class Manager:
     @property
     def running(self):
         return self.process is not None and self.process.poll() is None
+
+    def rename(self, value):
+        name = server_name(value)
+        with self.lock:
+            updated = {**self.config, 'serverName': name}
+            atomic_json(self.config_path, updated)
+            self.config = updated
+            if self.running and self.stop_file:
+                atomic_json(self.stop_file.with_suffix('.name'), name)
+        return name
+
+    def admin(self, action, value=None):
+        # The backend accepts commands only from this per-process mailbox in the
+        # OS user's desktop data directory. It is never reachable via HTTP.
+        with self.admin_lock:
+            with self.lock:
+                flag = self.stop_file
+                if not self.running or not flag or not flag.with_suffix('.ready').is_file():
+                    raise ValueError('Start your server in this manager first.')
+            request = flag.with_suffix('.admin')
+            response = flag.with_suffix('.result')
+            nonce = secrets.token_hex(16)
+            atomic_json(request, {'id': nonce, 'action': action, 'value': value})
+            try:
+                deadline = time.monotonic() + 6
+                while self.running and time.monotonic() < deadline:
+                    try:
+                        result = json.loads(response.read_text(encoding='utf-8'))
+                        if result['id'] == nonce:
+                            if 'error' in result:
+                                raise ValueError(result['error'])
+                            return result['value']
+                    except FileNotFoundError:
+                        pass
+                    time.sleep(.08)
+                raise ValueError('The server did not answer this request. Try again after it finishes its current work.')
+            finally:
+                response.unlink(missing_ok=True)
+
+    def diagnostics(self):
+        entries = []
+        for name in ('diagnostics.log.1', 'diagnostics.log'):
+            try:
+                with (self.home / name).open('rb') as stream:
+                    stream.seek(max(0, os.fstat(stream.fileno()).st_size - 65536))
+                    data = stream.read(65536).decode('utf-8', 'replace')
+                for line in data.splitlines():
+                    try:
+                        event = json.loads(line)
+                        if all(isinstance(event.get(key), str) for key in ('time', 'level', 'message')):
+                            entries.append({key: event[key][:180] for key in ('time', 'level', 'message')})
+                    except (ValueError, TypeError, AttributeError):
+                        continue
+            except OSError:
+                continue
+        try:
+            free = shutil.disk_usage(self.config['data']).free
+        except OSError:
+            free = None
+        return {'entries': entries[-300:], 'version': VERSION,
+                'platform': platform.system(), 'availableBytes': free, 'running': self.running}
+
+    def system_startup(self, enable=None):
+        args = [str(Path(sys.executable).resolve())]
+        if not getattr(sys, 'frozen', False):
+            args.append(str(Path(__file__).with_name('main.py').resolve()))
+        args.append('--system-startup')
+        if os.name == 'nt':
+            import winreg
+            key_path = r'Software\Microsoft\Windows\CurrentVersion\Run'
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0,
+                                winreg.KEY_QUERY_VALUE | (winreg.KEY_SET_VALUE if enable is not None else 0)) as key:
+                if enable:
+                    winreg.SetValueEx(key, 'LocalCinema Server', 0, winreg.REG_SZ, subprocess.list2cmdline(args))
+                try:
+                    current, _ = winreg.QueryValueEx(key, 'LocalCinema Server')
+                    if enable is False:
+                        winreg.DeleteValue(key, 'LocalCinema Server')
+                        return False
+                    return bool(current)
+                except FileNotFoundError:
+                    return False
+        path = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'autostart' / 'localcinema-server.desktop'
+        if enable is True:
+            def quote(arg):
+                if any(ord(c) < 32 for c in arg):
+                    raise ValueError('The install path cannot be used for login startup.')
+                for char in ('\\', '"', '`', '$'):
+                    arg = arg.replace(char, '\\' + char)
+                return '"' + arg.replace('%', '%%').replace('\\', '\\\\') + '"'
+            command = ' '.join(map(quote, args))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('[Desktop Entry]\nType=Application\nName=LocalCinema Server\nExec=' + command + '\nTerminal=false\n', encoding='utf-8')
+        elif enable is False:
+            path.unlink(missing_ok=True)
+        return path.is_file()
 
     def metadata_key(self, value):
         with self.lock:
@@ -174,6 +278,8 @@ class Manager:
             self.log_handle = log.open('a', encoding='utf-8')
             env = os.environ.copy()
             env['LOCALCINEMA_HOME'] = str(data)
+            env['LOCALCINEMA_SERVER_NAME'] = self.config['serverName'] or 'LocalCinema'
+            env['LOCALCINEMA_DIAGNOSTIC_FILE'] = str(self.home / 'diagnostics.log')
             env['PYTHONUNBUFFERED'] = '1'
             self.stop_file = self.home / ('stop-' + secrets.token_hex(16))
             env['LOCALCINEMA_STOP_FILE'] = str(self.stop_file)
@@ -183,9 +289,13 @@ class Manager:
                 env['PATH'] = self.config['tools'] + os.pathsep + env.get('PATH', '')
             args = self.command or ([sys.executable] if getattr(sys, 'frozen', False)
                     else [sys.executable, str(Path(__file__).with_name('main.py'))])
-            self.process = subprocess.Popen([*args, '--backend', '--media', str(media), '--port', str(self.config['port']), '--host', '0.0.0.0'],
-                stdin=subprocess.DEVNULL, stdout=self.log_handle, stderr=subprocess.STDOUT,
-                env=env, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            try:
+                self.process = subprocess.Popen([*args, '--backend', '--media', str(media), '--port', str(self.config['port']), '--host', '0.0.0.0'],
+                    stdin=subprocess.DEVNULL, stdout=self.log_handle, stderr=subprocess.STDOUT,
+                    env=env, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            except OSError:
+                self.stop()
+                raise
             self.start_deadline = time.monotonic() + self.START_TIMEOUT
 
     def stop(self):
@@ -204,8 +314,9 @@ class Manager:
             self.start_deadline = None
             if self.stop_file:
                 self.stop_file.unlink(missing_ok=True)
-                self.stop_file.with_suffix('.reload').unlink(missing_ok=True)
-                self.stop_file.with_suffix('.ready').unlink(missing_ok=True)
+                for suffix in ('.reload', '.ready', '.name', '.applying-name', '.admin', '.processing', '.result'):
+                    self.stop_file.with_suffix(suffix).unlink(missing_ok=True)
+                self.stop_file = None
             if self.log_handle:
                 self.log_handle.close()
                 self.log_handle = None

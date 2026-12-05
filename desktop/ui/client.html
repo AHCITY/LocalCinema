@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'"><title>LocalCinema</title><link rel="stylesheet" href="style.css"><link rel="icon" type="image/png" href="icon.png"></head>
 <body>
 <div id="client" class="hidden client">
-  <header><div class="brand"><img class="mark" src="icon.png" alt="">LocalCinema</div></header>
+  <header><div class="brand"><img class="mark" src="icon.png" alt="">LocalCinema</div><button id="updates-toggle" class="quiet" type="button">Check for updates</button></header>
   <main class="connection">
     <section class="intro" aria-labelledby="connection-title">
       <h1 id="connection-title">Connect to your library</h1>
@@ -27,4 +27,11 @@
   </main><footer><span>LocalCinema <span class="version"></span></span></footer>
 </div>
 <div id="boot" class="boot"><img class="mark" src="icon.png" alt=""><span>Opening LocalCinema…</span></div>
-<script src="client.js"></script></body></html>
+<dialog class="updates-dialog" id="updates-dialog" aria-labelledby="updates-title">
+  <h2 id="updates-title">LocalCinema updates</h2>
+  <p id="updates-status" role="status"></p>
+  <details id="updates-details" hidden><summary>Release notes</summary><pre id="updates-notes"></pre></details>
+  <progress id="updates-progress" max="100" value="0" hidden aria-label="Update download progress"></progress>
+  <div class="update-actions"><button id="updates-close" class="quiet">Later</button><button id="updates-release" class="secondary">Open releases</button><button id="updates-download" class="primary" hidden>Download</button><button id="updates-install" class="primary" hidden>Restart now</button></div>
+</dialog>
+<script src="client.js"></script><script src="update-ui.js"></script></body></html>

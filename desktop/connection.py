@@ -12,7 +12,16 @@ import tempfile
 import time
 import urllib.parse
 
-VERSION = '1.4.1'
+VERSION = '1.5.0'
+
+
+def server_name(value):
+    if not isinstance(value, str):
+        raise ValueError('Enter a server name.')
+    value = ' '.join(part for part in value.split(' ') if part)
+    if not 1 <= len(value) <= 32 or not all(c == ' ' or c.isalpha() or c.isdecimal() for c in value):
+        raise ValueError('Use 1–32 letters, numbers or spaces for the server name.')
+    return value
 
 
 def user_home():
@@ -94,7 +103,14 @@ def verify_server(address, expected_id=None):
         raise ValueError('This address is not a ready LocalCinema server.')
     if expected_id and identity != expected_id:
         raise ValueError('A different server is using the remembered address. Choose it again to connect.')
-    return {'url': url, 'id': identity, 'name': 'LocalCinema'}
+    try:
+        name = server_name(data.get('name'))
+    except ValueError:
+        name = 'LocalCinema'
+    device = data.get('device')
+    if device not in ('computer', 'laptop', 'phone', 'tv'):
+        device = 'server'
+    return {'url': url, 'id': identity, 'name': name, 'device': device}
 
 
 def local_ips():
@@ -121,9 +137,8 @@ def discover(last=None):
         except (OSError, ValueError, KeyError):
             pass
     nonce = secrets.token_hex(16)
-    targets = {'255.255.255.255', '127.0.0.1'}
+    targets = [*local_ips(), '127.0.0.1', '255.255.255.255']
     # Limited broadcast plus interface-local probes; no IP/subnet scanning.
-    targets.update(local_ips())
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         sock.settimeout(.2)
@@ -133,20 +148,35 @@ def discover(last=None):
             except OSError:
                 pass
         end = time.monotonic() + 2.2
-        replies = []
+        replies = {}
         while time.monotonic() < end and len(replies) < 12:
             try:
                 packet, peer = sock.recvfrom(1024)
                 data = json.loads(packet)
-                if isinstance(data, dict) and data.get('nonce') == nonce and private_address(peer[0]):
-                    replies.append((peer[0], int(data.get('port', 0)), data.get('serverId')))
+                if not isinstance(data, dict) or data.get('nonce') != nonce or not private_address(peer[0]):
+                    continue
+                identity, port = data.get('serverId'), data.get('port')
+                if (data.get('service') == 'localcinema' and data.get('protocol') == 1
+                        and isinstance(identity, str) and len(identity) == 32
+                        and all(c in '0123456789abcdef' for c in identity)
+                        and type(port) is int and 1 <= port <= 65535):
+                    replies[(peer[0], port)] = identity
             except (OSError, ValueError, TypeError):
                 continue
-    for host, port, identity in replies:
+    pending = {address: identity for address, identity in replies.items()
+               if not any(x['id'] == identity for x in results)}
+    from concurrent.futures import ThreadPoolExecutor
+
+    def confirm(reply):
+        (host, port), identity = reply
         try:
-            candidate = verify_server(f'http://{host}:{port}', identity)
-            if not any(x['id'] == candidate['id'] for x in results):
-                results.append(candidate)
+            return verify_server(f'http://{host}:{port}', identity)
         except (OSError, ValueError):
-            pass
+            return None
+
+    if pending:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for candidate in pool.map(confirm, pending.items()):
+                if candidate and not any(x['id'] == candidate['id'] for x in results):
+                    results.append(candidate)
     return results

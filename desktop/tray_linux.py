@@ -109,8 +109,7 @@ class ServerTray:
         self.quitting=True
         def stop():
             self.manager.close()
-            import webview
-            for window in list(webview.windows):window.destroy()
+            self.window.destroy()
         threading.Thread(target=stop,daemon=True).start()
     def cleanup(self):
         if self.timer:self.GLib.source_remove(self.timer);self.timer=None

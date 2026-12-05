@@ -51,3 +51,52 @@ footer{color:#989eb1}
   .input-action input{flex:1;min-width:140px}
 }
 .brand img.mark{width:36px;height:36px;display:block;flex:none;background:none;border-radius:0}
+
+.summary-address{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.summary-address button{min-height:30px}
+.management-panel{padding:20px 22px;margin:16px 0;border-radius:10px;border:1px solid var(--line);background:var(--surface)}
+.management-panel h2{margin-bottom:8px}
+.management-panel p{font-size:14px;overflow-wrap:anywhere}
+.management-panel select,.desktop-dialog select{max-width:420px}
+.manager select{display:block;color:var(--white);background:#171820;border:1px solid var(--line);padding:9px 12px;border-radius:6px;font:inherit;width:100%;min-height:42px}
+.manager select[hidden]{display:none}
+.manager select:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.diagnostic-filters{display:grid;grid-template-columns:1fr minmax(125px,180px);gap:14px}
+.diagnostic-filters input,.diagnostic-filters select{margin-top:6px}
+#diagnostic-log{height:clamp(220px,46vh,580px);overflow:auto;background:#131418;border:1px solid var(--line);border-radius:8px;padding:12px 16px;font-size:13px;color:var(--muted)}
+#diagnostic-log>div{display:grid;grid-template-columns:145px 62px 1fr;gap:8px;padding:6px 0;border-bottom:1px solid #25262d}
+#diagnostic-log strong[data-level=Warning]{color:#efbf72}
+#diagnostic-log strong[data-level=Error]{color:#ff899b}
+.desktop-dialog{width:min(94vw,510px);max-height:90vh;color:var(--white);background:#191a20;border:1px solid #454652;border-radius:12px;padding:24px}
+.desktop-dialog::backdrop{background:#0009}
+.desktop-dialog h2{color:var(--white)}
+.desktop-dialog p{margin-top:6px}
+.sequence-dialog{width:min(92vw,920px)}
+.sequence-dialog .section-heading{margin:0 0 10px;align-items:flex-start}
+#sequence-list{margin-top:12px;overflow:auto;height:clamp(160px,50vh,550px);padding:4px 1px 4px 4px}
+.sequence-row{position:relative;display:grid;grid-template-columns:22px 28px 64px minmax(50px,1fr) 32px 32px;gap:8px;align-items:center;background:#1f2028;border:1px solid #343640;border-radius:7px;padding:5px 9px;margin-bottom:5px;min-height:48px}
+.sequence-handle{font-size:21px;color:var(--muted);cursor:grab;user-select:none}
+.sequence-position{color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}
+.sequence-thumb{width:64px;height:36px;object-fit:cover;border-radius:4px;background:#2a2c34}
+.sequence-name{display:grid;gap:1px;min-width:0}
+.sequence-name small,.sequence-name strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sequence-name small{color:var(--muted)}
+.sequence-row .quiet{padding:3px;min-height:30px;border:1px solid #3e404d}
+.sequence-row.drop-before::before,.sequence-row.drop-after::after{content:"";position:absolute;left:0;right:0;height:2px;background:#ed5170}
+.sequence-row.drop-before::before{top:-2px}
+.sequence-row.drop-after::after{bottom:-2px}
+.sequence-more{display:block;margin:8px auto}
+.server-result{display:grid;grid-template-columns:35px minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 13px;margin-bottom:9px;background:#222329;border:1px solid #3b3d45;border-radius:8px}
+.server-device-icon{width:30px;height:30px;display:grid;place-items:center;color:#f1e5eb}
+.server-device-icon svg{width:24px;height:24px}
+.server-description{min-width:0}
+.server-description strong,.server-description small{display:block;overflow-wrap:anywhere}
+.server-description small{font-size:12px;color:var(--muted)}
+.server-result .secondary{font-size:13px;min-height:36px;padding:6px 10px}
+.server-address-details{grid-column:2/-1;color:var(--muted);font-size:11px;overflow-wrap:anywhere}
+.server-address-details summary{width:max-content;cursor:pointer}
+.updates-dialog{color:var(--white);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:23px;width:min(460px,calc(100% - 32px))}
+.updates-dialog::backdrop{background:#000a}.updates-dialog p{margin:10px 0;font-size:14px}
+.updates-dialog progress{width:100%;accent-color:var(--red)}
+.updates-dialog pre{font:inherit;white-space:pre-wrap;max-height:200px;overflow:auto}
+.update-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:18px}
