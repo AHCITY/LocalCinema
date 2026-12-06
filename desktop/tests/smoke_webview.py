@@ -6,6 +6,7 @@ in shipping builds. Optional screenshot is the rendered test window only.
 import json
 import os
 from pathlib import Path
+import socket
 import sys
 import tempfile
 import threading
@@ -20,6 +21,10 @@ errors = []
 results = []
 temp = tempfile.TemporaryDirectory()
 manager = Manager(Path(temp.name))
+with socket.socket() as port_probe:
+    port_probe.bind(('127.0.0.1', 0))
+    manager.save({'port': port_probe.getsockname()[1]})
+
 class Api:
     def request(self, action, value=None):
         if action == 'state':

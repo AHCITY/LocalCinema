@@ -9,11 +9,24 @@ alone does not install the Python media backend or server settings.
 - **Windows 10 1809+ / Windows 11, x64:** open the LocalCinema Setup EXE and
   select App + Server, App only or Server only. Python is bundled. Setup
   checks .NET Framework 4.8+ and WebView2 and uses signed Microsoft installers
-  only when missing. Internet may be needed and .NET can request elevation or a restart.
+  only when missing. Server setup can also install FFmpeg silently through
+  WinGet when it is available. Internet may be needed and .NET can request
+  elevation or a restart.
 - **Ubuntu 22.04 / 24.04 desktop:** extract the Ubuntu bundle and run
   `sh install.sh`. Choose App, Server or Both. `apt` handles Python, GTK3,
   WebKitGTK 4.1, GStreamer and the server's Ayatana tray integration. No global
   pip installation or bundled Chromium is required. FFmpeg is optional.
+- **macOS and other Linux distributions:** the standalone Python server runs
+  from the web-server ZIP with Python 3.10 or later. Open the printed address
+  in a browser to view the library. The packaged desktop apps target Windows
+  and Ubuntu. macOS hosting requires a separate runtime check before release.
+
+The Windows viewer and server manager use Microsoft's shared WebView2 Evergreen
+Runtime. It receives Chromium security updates through Microsoft Edge Update,
+and Setup checks for it before installation. Ubuntu's GTK shell uses WebKitGTK
+from the distribution. The standalone server needs Python and no desktop web
+engine, so changing the viewer's rendering engine does not change where the
+backend can run. [WebView2 distribution](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution) · [pywebview installation](https://pywebview.flowrl.com/guide/installation)
 
 On the media computer, open **LocalCinema Server**, choose a media folder and
 Start. New installations create `Library/Movies`, `TV Shows`, `Posters` and
@@ -55,8 +68,9 @@ to uninstall. Exit the tray app before upgrading or uninstalling it.
 **Personal Media** uses the same web player and the same profile session as
 the Main Library. Import copies originals into the active profile. In LocalCinema
 Server, link a folder against the relevant profile to index its files in place.
-Removing the link leaves the folder and files on disk. Configure FFmpeg and
-FFprobe in Advanced library options for generated previews and video durations.
+Removing the link leaves the folder and files on disk. LocalCinema detects
+FFmpeg and FFprobe automatically. Use Advanced library options to select a
+custom tools folder, if needed.
 
 ## Desktop updates
 

@@ -26,6 +26,10 @@ public final class MainActivity extends Activity {
   private ScrollView homeScroll;
   private Movie posterTarget;
   private int retry = 0, artworkChecks;
+  private boolean findingServer, choosingServer;
+  private TextView discoveryStatus;
+  private Dialog connectionDialog;
+  private String dismissedServers = "";
   private AppUpdates updates;
   private Button updateButton;
   private void showUpdateOffer() {
@@ -56,7 +60,10 @@ public final class MainActivity extends Activity {
   private final Runnable reconnect =
       new Runnable() {
         public void run() {
-          if (resumed && !connected && !loading) findServer(false);
+          if (resumed && hasWindowFocus()) {
+            if (loading) scheduleDiscovery(1500);
+            else findServer(false);
+          }
         }
       };
 
@@ -76,7 +83,6 @@ public final class MainActivity extends Activity {
     app.forget(); // A new app launch always starts at the PIN-protected picker.
     Ui.full(this);
     connectScreen("Finding your LocalCinema server…");
-    findServer(false);
   }
 
   @Override
@@ -103,6 +109,7 @@ public final class MainActivity extends Activity {
     handler.post(this::showUpdateOffer);
     Ui.full(this);
     if (connected && app.session != null && !loading) refresh(false);
+    else if (!connected) scheduleDiscovery(0);
     scheduleArtwork();
   }
 
@@ -145,7 +152,10 @@ public final class MainActivity extends Activity {
   public void onWindowFocusChanged(boolean focus) {
     super.onWindowFocusChanged(focus);
     RemoteDebug.focus(getWindow(),focus);
-    if (focus) Ui.full(this);
+    if (focus) {
+      Ui.full(this);
+      if (!connected && !findingServer) scheduleDiscovery(0);
+    }
   }
 
   private void task(final Work work, final Done done) {
@@ -229,7 +239,8 @@ public final class MainActivity extends Activity {
     brand.setTextColor(Ui.RED);
     brand.setTextSize(30);
     root.addView(brand);
-    root.addView(Ui.label(this, status, 19));
+    discoveryStatus = Ui.label(this, status, 19);
+    root.addView(discoveryStatus);
     LinearLayout buttons = Ui.row(this);
     buttons.setPadding(0, dp(24), 0, 0);
     root.addView(buttons);
@@ -256,20 +267,31 @@ public final class MainActivity extends Activity {
     buttons.getChildAt(0).requestFocus();
   }
 
+  private void scheduleDiscovery(long delay) {
+    handler.removeCallbacks(reconnect);
+    if (resumed && !connected && !isFinishing()) handler.postDelayed(reconnect, delay);
+  }
+
   private void findServer(boolean reset) {
-    if (loading) return;
-    loading = true;
-    if (reset) retry = 0;
-    connectScreen("Looking for LocalCinema on your network…");
+    if (connected || loading || findingServer || connectionDialog != null || isFinishing()) return;
+    handler.removeCallbacks(reconnect);
+    findingServer = true;
+    if (reset) {
+      retry = 0;
+      dismissedServers = "";
+    }
+    if (discoveryStatus == null || discoveryStatus.getParent() != root)
+      connectScreen("Looking for LocalCinema on your network…");
+    else if (reset) discoveryStatus.setText("Looking for LocalCinema on your network…");
     final int token = screenToken;
+    final String lastUrl = choosingServer ? "" : app.store.getString("lastUrl", "");
+    final String lastId = choosingServer ? "" : app.store.getString("lastServer", "");
     app.network.execute(
         new Runnable() {
           public void run() {
             List<Discovery.Server> found;
             try {
-              found =
-                  Discovery.find(
-                      app.store.getString("lastUrl", ""), app.store.getString("lastServer", ""));
+              found = Discovery.find(lastUrl, lastId);
             } catch (Exception e) {
               found = Collections.emptyList();
             }
@@ -277,16 +299,25 @@ public final class MainActivity extends Activity {
             app.ui.post(
                 new Runnable() {
                   public void run() {
-                    if (isFinishing() || token != screenToken) return;
-                    loading = false;
-                    if (result.size() == 1) useServer(result.get(0));
-                    else if (result.size() > 1) {
+                    findingServer = false;
+                    if (isFinishing() || token != screenToken || connectionDialog != null || loading
+                        || connected || !resumed || !hasWindowFocus()) return;
+                    if (result.size() == 1 && !choosingServer) useServer(result.get(0));
+                    else if (!result.isEmpty()) {
                       String[] labels = new String[result.size()];
+                      List<String> identities = new ArrayList<>();
                       for (int i = 0; i < labels.length; i++) {
                         Discovery.Server server = result.get(i);
                         labels[i] = server.name + "  ·  " + server.url;
+                        identities.add(server.id);
                       }
-                      new CinemaDialog.Builder(MainActivity.this)
+                      Collections.sort(identities);
+                      String currentServers = android.text.TextUtils.join(",", identities);
+                      if (currentServers.equals(dismissedServers)) {
+                        scheduleDiscovery(20000);
+                        return;
+                      }
+                      connectionDialog = new CinemaDialog.Builder(MainActivity.this)
                           .setTitle("Choose your server")
                           .setItems(
                               labels,
@@ -296,13 +327,16 @@ public final class MainActivity extends Activity {
                                 }
                               })
                           .show();
+                      connectionDialog.setOnDismissListener(d -> {
+                        connectionDialog = null;
+                        dismissedServers = currentServers;
+                        if (!connected) discoveryStatus.setText("Servers found. Select Find server to choose one.");
+                        scheduleDiscovery(20000);
+                      });
                     } else {
-                      connectScreen("Server unavailable. Start LocalCinema on your PC.");
-                      if (resumed) {
-                        handler.removeCallbacks(reconnect);
-                        handler.postDelayed(
-                            reconnect, Math.min(60000, 5000L << Math.min(retry++, 4)));
-                      }
+                      dismissedServers = "";
+                      discoveryStatus.setText("Waiting for a server. Start LocalCinema Server on your PC.");
+                      scheduleDiscovery(Math.min(30000, 3000L << Math.min(retry++, 4)));
                     }
                   }
                 });
@@ -319,12 +353,13 @@ public final class MainActivity extends Activity {
   }
 
   private void manual() {
+    handler.removeCallbacks(reconnect);
     final EditText input = new EditText(this);
     input.setSingleLine(true);
     input.setText(app.store.getString("lastUrl", ""));
     input.setHint("192.168.1.10:8000");
     input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-    new CinemaDialog.Builder(this)
+    connectionDialog = new CinemaDialog.Builder(this)
         .setTitle("Server address")
         .setView(keyboardPanel(input))
         .setPositiveButton(
@@ -332,6 +367,7 @@ public final class MainActivity extends Activity {
             new DialogInterface.OnClickListener() {
               public void onClick(DialogInterface d, int w) {
                 handler.removeCallbacks(reconnect);
+                loading = true;
                 task(
                     new Work() {
                       public Object run() throws Exception {
@@ -347,10 +383,16 @@ public final class MainActivity extends Activity {
             })
         .setNegativeButton("Cancel", null)
         .show();
+    connectionDialog.setOnDismissListener(d -> {
+      connectionDialog = null;
+      if (!loading) scheduleDiscovery(1500);
+    });
   }
 
   private void useServer(Discovery.Server s) {
     handler.removeCallbacks(reconnect);
+    loading = false;
+    choosingServer = false;
     app.connect(s);
     connected = true;
     retry = 0;
@@ -423,7 +465,9 @@ public final class MainActivity extends Activity {
                     new Runnable() {
                       public void run() {
                         connected = false;
+                        choosingServer = true;
                         connectScreen("Connect to your LocalCinema server");
+                        scheduleDiscovery(0);
                       }
                     }));
           }
@@ -1360,7 +1404,9 @@ public final class MainActivity extends Activity {
                     break;
                   case 7:
                     connected = false;
+                    choosingServer = true;
                     connectScreen("Current server: " + app.serverUrl);
+                    scheduleDiscovery(0);
                     break;
                   case 8:
                     new CinemaDialog.Builder(MainActivity.this)

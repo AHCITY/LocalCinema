@@ -859,13 +859,34 @@
     try { return localStorage.getItem('lc-advanced-effects')!=='off'; } catch (_) { return true; }
   }
   const effectsToggle=$('#advanced-effects');
-  effectsToggle.checked=effectsEnabled();
-  effectsToggle.disabled=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  document.body.classList.toggle('effects-off',!effectsToggle.checked);
+  const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+  function syncEffects(){
+    effectsToggle.checked=effectsEnabled();
+    effectsToggle.disabled=motionPreference.matches;
+    document.body.classList.toggle('effects-off',!effectsToggle.checked);
+  }
+  syncEffects();
+  motionPreference.addEventListener?.('change',syncEffects);
   effectsToggle.addEventListener('change',()=>{
     try { localStorage.setItem('lc-advanced-effects',effectsToggle.checked?'on':'off'); } catch (_) {}
     document.body.classList.toggle('effects-off',!effectsToggle.checked);
   });
+  const viewerSettings=$('#viewer-settings');
+  const settingsButton=document.createElement('button');
+  settingsButton.type='button';
+  settingsButton.className='icon-button';
+  settingsButton.textContent='Settings';
+  settingsButton.setAttribute('aria-haspopup','dialog');
+  $('.top-actions').insertBefore(settingsButton,$('#profile-button'));
+  settingsButton.onclick=()=>{
+    $('#viewer-volume').value=profileSettings.volume;
+    $('#viewer-fit').value=profileSettings.fitMode;
+    $('#viewer-volume').disabled=$('#viewer-fit').disabled=!currentProfile;
+    viewerSettings.showModal();
+  };
+  $('#viewer-settings-close').onclick=()=>viewerSettings.close();
+  $('#viewer-volume').addEventListener('change',event=>saveProfileSettings({volume:Number(event.target.value)}));
+  $('#viewer-fit').addEventListener('change',event=>selectVideoFitMode(event.target.value));
   function updatePortraitHint(){
     const hint=$('#portrait-hint');
     if(!active||!matchMedia('(max-width: 700px) and (orientation: portrait)').matches){

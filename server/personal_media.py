@@ -17,6 +17,8 @@ import tempfile
 import threading
 import time
 import uuid
+from collections import OrderedDict
+from system_thumbnails import existing_thumbnail, windows_thumbnail
 
 
 MAX_BYTES = 20 * 1024 ** 3
@@ -54,9 +56,12 @@ def media_tool(name, path=None):
     if local := os.environ.get('LOCALAPPDATA'):
         locations.append(Path(local) / 'Microsoft' / 'WinGet' / 'Links')
     if profile := os.environ.get('USERPROFILE'):
-        locations.append(Path(profile) / 'scoop' / 'apps' / 'ffmpeg' / 'current' / 'bin')
+        locations.extend((Path(profile) / 'scoop' / 'apps' / 'ffmpeg' / 'current' / 'bin',
+                          Path(profile) / 'scoop' / 'shims'))
     if program := os.environ.get('ProgramFiles'):
         locations.extend((Path(program) / 'ffmpeg' / 'bin', Path(program) / 'WinGet' / 'Links'))
+    if common := os.environ.get('ProgramData'):
+        locations.append(Path(common) / 'chocolatey' / 'bin')
     return next((str(candidate) for base in locations if (candidate := base / (name + '.exe')).is_file()), None)
 
 
@@ -125,6 +130,22 @@ def ordinary_file(path):
     except OSError:
         pass
     return None
+
+
+def opaque_static_png(path):
+    with path.open('rb') as image:
+        prefix = image.read(33)
+        if len(prefix) != 33 or prefix[:16] != b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR' or prefix[25] not in (0, 2, 3):
+            return False
+        # The animation and transparency chunks must appear before image data.
+        for _ in range(128):
+            chunk = image.read(8)
+            if len(chunk) != 8 or chunk[4:] in (b'acTL', b'tRNS', b'IEND'):
+                return False
+            if chunk[4:] == b'IDAT':
+                return True
+            image.seek(int.from_bytes(chunk[:4], 'big') + 4, os.SEEK_CUR)
+    return False
 
 
 def original(data, owner, key):
@@ -300,6 +321,7 @@ class Owner:
     due: float = 0
     generation: int = 0
     candidates: object = field(default_factory=lambda: iter(()))
+    priority: OrderedDict = field(default_factory=OrderedDict)
     import_index: UploadIndex = field(default_factory=UploadIndex)
 
     @property
@@ -315,11 +337,14 @@ class Store:
         self.ffmpeg = ffmpeg if ffmpeg is not None else media_tool('ffmpeg')
         self.ffprobe = ffprobe if ffprobe is not None else media_tool('ffprobe')
         self.library_artwork = library_artwork
+        self.photo_tool = shutil.which('gdk-pixbuf-thumbnailer') if os.name != 'nt' else None
+        self.video_tool = shutil.which('totem-video-thumbnailer') if os.name != 'nt' else None
         self.interval = interval
         self.lock = threading.RLock()
         self.condition = threading.Condition(self.lock)
         self.owners = {}
         self.import_slots = threading.BoundedSemaphore(MAX_CONCURRENT_IMPORTS)
+        self.display_slot = threading.Lock()
         self.active_imports = 0
         self.worker = None
         self.tool = None
@@ -396,18 +421,22 @@ class Store:
                   'duration': artwork.get('duration'), 'thumbnail': None}
         if artwork.get('thumbnail'):
             result['thumbnail'] = f'/personal-thumb/{key}?v={stamp}'
-        elif row['kind']=='photo' and Path(row['name']).suffix.lower() in SAFE_IMAGES:
-            result['thumbnail'] = f'/personal-file/{key}?v={stamp}'
         return result
 
     def _visible(self, state):
         hidden = {key for key in self._setting(state, 'hidden', list, []) if isinstance(key, str)}
         return {key: entry for key, entry in state.rows.items() if key not in hidden}
 
-    def view(self, owner):
+    def view(self, owner, priority=()):
         with self.condition:
             state = self._owner(owner)
             entries = self._visible(state)
+            for key in priority:
+                if key in entries and state.artwork.get(key, {}).get('stamp') != entries[key][2]:
+                    state.priority[key] = None
+                    state.priority.move_to_end(key)
+            while len(state.priority) > 64:
+                state.priority.popitem(last=False)
             orders = self._setting(state, 'orders', dict, {})
             ranks = {folder: {key: index for index, key in enumerate(keys) if isinstance(key, str)}
                      for folder, keys in orders.items() if isinstance(keys, list)}
@@ -427,12 +456,10 @@ class Store:
             self.condition.notify()
             processing = any(
                 Path(entry[0]['name']).suffix.lower() in TOOLS and state.artwork.get(key, {}).get('stamp') != entry[2]
-                and (self.ffmpeg or self.ffprobe or entry[0]['kind']=='photo'
-                     or (self.library_artwork and entry[0]['source']=='master'))
                 for key, entry in entries.items())
             return {'items': [self._present(owner, state, key, entry) for key, entry in sorted(entries.items(), key=rank)],
                     'folders': sorted(folders, key=natural), 'master': state.master, 'indexing': not state.indexed,
-                    'processing': processing, 'videoThumbnails': bool(self.ffmpeg),
+                    'processing': processing,
                     'autoplay': self._setting(state, 'autoplay', bool, False)}
 
     def _current(self, owner, key):
@@ -466,6 +493,54 @@ class Store:
         with self.condition:
             entry = self._current(owner, key)
             return entry[:2] if entry else None
+
+    def display_photo(self, owner, key):
+        """Keep one screen-sized JPEG per current source, beside the small previews."""
+        with self.condition:
+            entry = self._current(owner, key)
+        if not entry:
+            return None
+        row, source, stamp = entry
+        if row['kind'] != 'photo' or not self.ffmpeg or row['size'] <= 512 * 1024:
+            return None
+        suffix = Path(row['name']).suffix.lower()
+        if suffix not in {'.jpg', '.jpeg', '.png'}:
+            return None
+        format_info = TOOLS[suffix]
+        cache = self._cache(owner) / 'display'
+        target = cache / f'{key}-{stamp}.jpg'
+        if ordinary_file(target):
+            return target
+        if not self.display_slot.acquire(timeout=0.2):
+            return None
+        try:
+            if ordinary_file(target):
+                return target
+            if suffix == '.png' and not opaque_static_png(source):
+                return None
+            cache.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix='.render-', dir=cache) as work:
+                image = Path(work) / 'photo.jpg'
+                result = subprocess.run([self.ffmpeg, '-v', 'error', '-nostdin', '-threads', '1',
+                    '-max_pixels', '120000000', '-protocol_whitelist', 'file,pipe', '-f', format_info[1],
+                    '-i', str(source), '-map', '0:v:0', '-frames:v', '1', '-map_metadata', '-1',
+                    '-vf', "scale='min(iw,2048)':'min(ih,2048)':force_original_aspect_ratio=decrease",
+                    '-filter_threads', '1', '-threads', '1', '-q:v', '3', str(image)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6,
+                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+                output = ordinary_file(image)
+                if result.returncode or not output or not 0 < output.st_size < min(row['size'], 2 * 1024 * 1024):
+                    return None
+                with self.condition:
+                    current = self._current(owner, key)
+                    if not current or current[1:] != (source, stamp):
+                        return None
+                    image.replace(target)
+            return target
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        finally:
+            self.display_slot.release()
 
     def _cache(self, owner):
         return owner_directory(self.data, owner) / 'previews'
@@ -559,15 +634,19 @@ class Store:
             stored = sum(row['size'] for row, _, _ in state.uploads.values())
         thumbnails = sum(info.st_size for path in cache.glob('*')
                          if path.suffix in SAFE_IMAGES and (info := ordinary_file(path)))
-        return {'uploads': stored, 'thumbnails': thumbnails}
+        display = sum(info.st_size for path in (cache / 'display').glob('*.jpg')
+                      if (info := ordinary_file(path)))
+        return {'uploads': stored, 'thumbnails': thumbnails, 'displayCache': display}
 
     def clear_cache(self, owner):
         cache = self._cache(owner)
-        with self.condition:
+        with self.display_slot, self.condition:
             state = self._owner(owner)
-            for pattern in ('*.jpg', '*.json'):
-                for asset in cache.glob(pattern):
+            for asset in cache.iterdir() if cache.is_dir() else ():
+                if asset.suffix in {*SAFE_IMAGES, '.json'}:
                     asset.unlink(missing_ok=True)
+            for asset in (cache / 'display').glob('*.jpg'):
+                asset.unlink(missing_ok=True)
             state.artwork = {}
             self.invalidate(owner)
 
@@ -642,9 +721,9 @@ class Store:
         meta = read_object(base.with_suffix('.json'))
         if meta:
             extension = meta.get('extension', '.jpg')
-            meta['thumbnail'] = bool(meta.get('thumbnail') and extension in SAFE_IMAGES
-                                     and ordinary_file(base.with_suffix(extension)))
-            if not meta['thumbnail'] and meta.get('revision') != 2:
+            if meta.get('thumbnail') and (extension not in SAFE_IMAGES or not ordinary_file(base.with_suffix(extension))):
+                return {}
+            if not meta['thumbnail'] and meta.get('revision') != 3:
                 return {}
         return meta
 
@@ -677,13 +756,16 @@ class Store:
         if demuxer == 'mov':
             options += ['-enable_drefs', '0']
         duration = None
+        has_cover = not self.ffprobe
         if self.ffprobe and row['kind'] == 'video':
             try:
-                probe = self._run_media_tool(self.ffprobe, ['-v', 'error', '-select_streams', 'v:0',
-                                             '-show_entries', 'format=duration:stream=duration',
+                probe = self._run_media_tool(self.ffprobe, ['-v', 'error', '-select_streams', 'v',
+                                             '-show_entries', 'format=duration:stream=duration:stream_disposition=attached_pic',
                                              '-of', 'json', *options, str(path)], 8, capture=True)
                 if probe.returncode == 0:
                     result = json.loads(probe.stdout)
+                    has_cover = any(stream.get('disposition', {}).get('attached_pic')
+                                    for stream in result.get('streams', []))
                     value = result.get('format', {}).get('duration')
                     if value in (None, 'N/A') and result.get('streams'):
                         value = result['streams'][0].get('duration')
@@ -697,7 +779,8 @@ class Store:
             seek = min(12, duration * .25) if duration else 2
             attempts = [(0, '0:v:0')]
             if row['kind'] == 'video':
-                attempts = [(0, '0:v:disp:attached_pic'), (seek, '0:V:0'), (0, '0:V:0')]
+                attempts = ([(0, '0:v:disp:attached_pic')] if has_cover else [])
+                attempts.extend([(seek, '0:V:0'), (0, '0:V:0')])
             for position, stream in attempts:
                 try:
                     inputs = [*options, '-i', str(path)]
@@ -732,15 +815,32 @@ class Store:
         with tempfile.TemporaryDirectory(prefix='.preview-', dir=cache) as temporary:
             scratch = Path(temporary) / 'preview.jpg'
             art = self.library_artwork(owner, path) if self.library_artwork and row['source'] == 'master' else None
-            if row['kind'] == 'photo' and path.suffix.lower() in SAFE_IMAGES:
-                art = path
+            if not art:
+                art = existing_thumbnail(path)
             source = ordinary_file(art) if art else None
             if source and 0 < source.st_size <= MAX_ARTWORK_BYTES and art.suffix.lower() in SAFE_IMAGES:
                 shutil.copyfile(art, scratch)
                 meta = {'duration': None, 'thumbnail': True, 'extension': art.suffix.lower()}
             else:
                 meta = self._preview(row, path, scratch)
-            meta['revision'] = 2
+                if not meta['thumbnail']:
+                    suffix = Path(row['name']).suffix.lower()
+                    png = scratch.with_suffix('.png')
+                    try:
+                        provider = self.photo_tool if row['kind']=='photo' else self.video_tool
+                        if os.name == 'nt':
+                            windows_thumbnail(path, png, suffix)
+                        elif provider:
+                            self._run_media_tool(provider, ['-s', '320', str(path), str(png)], 10)
+                    except (OSError, subprocess.TimeoutExpired):
+                        pass
+                    if (info := ordinary_file(png)) and 0 < info.st_size <= MAX_ARTWORK_BYTES:
+                        png.replace(scratch)
+                        meta.update(thumbnail=True, extension='.png')
+                    elif row['kind']=='photo' and suffix in SAFE_IMAGES and path.stat().st_size <= MAX_ARTWORK_BYTES:
+                        shutil.copyfile(path, scratch)
+                        meta.update(thumbnail=True, extension=suffix)
+            meta['revision'] = 3
             with self.lock:
                 state = self.owners[owner]
                 current = self._current(owner, key)
@@ -751,9 +851,6 @@ class Store:
                     scratch.replace(target)
                 write_object(target.with_suffix('.json'), meta)
                 state.artwork[key] = {**meta, 'stamp': stamp}
-            for stale in cache.glob(f'{key}-*'):
-                if stale.stem != target.stem and stale.suffix in {*SAFE_IMAGES, '.json'}:
-                    stale.unlink(missing_ok=True)
 
     def _purge(self, owner, entries, master):
         cache = self._cache(owner)
@@ -777,6 +874,25 @@ class Store:
                 total -= size
                 if total <= MAX_ARTWORK_CACHE:
                     break
+        display = []
+        for path in (cache / 'display').glob('*.jpg'):
+            try:
+                if path.stem not in valid and (not master or master['state'] == 'ready'):
+                    path.unlink(missing_ok=True)
+                elif info := ordinary_file(path):
+                    display.append((info.st_mtime_ns, path, info.st_size))
+            except OSError:
+                continue
+        total = sum(size for _, _, size in display)
+        if total > MAX_ARTWORK_CACHE:
+            for _, path, size in sorted(display):
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    continue
+                total -= size
+                if total <= MAX_ARTWORK_CACHE:
+                    break
 
     def _work(self):
         while True:
@@ -791,12 +907,21 @@ class Store:
                         break
                 if job is None:
                     for owner, state in self.owners.items():
+                        while state.priority:
+                            key, _ = state.priority.popitem(last=False)
+                            entry = state.uploads.get(key) or state.linked.get(key)
+                            if (entry and Path(entry[0]['name']).suffix.lower() in TOOLS
+                                    and state.artwork.get(key, {}).get('stamp') != entry[2]
+                                    and key not in self._setting(state, 'hidden', list, [])):
+                                job = (owner, state.generation, key, entry)
+                                break
+                        if job is not None:
+                            break
+                if job is None:
+                    for owner, state in self.owners.items():
                         for key, entry in state.candidates:
                             row, path, stamp = entry
                             if Path(row['name']).suffix.lower() not in TOOLS or state.artwork.get(key, {}).get('stamp') == stamp:
-                                continue
-                            if not (self.ffmpeg or self.ffprobe or row['kind']=='photo'
-                                    or (self.library_artwork and row['source']=='master')):
                                 continue
                             job = (owner, state.generation, key, entry)
                             break

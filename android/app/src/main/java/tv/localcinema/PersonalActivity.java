@@ -186,7 +186,7 @@ public final class PersonalActivity extends Activity {
       mediaLabel.setGravity(Gravity.CENTER);
       frame.addView(mediaLabel, new FrameLayout.LayoutParams(-1, -1));
       picture = new ImageView(PersonalActivity.this);
-      picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      picture.setScaleType(ImageView.ScaleType.FIT_CENTER);
       frame.addView(picture, new FrameLayout.LayoutParams(-1, -1));
       duration = Ui.label(PersonalActivity.this, "", 12);
       duration.setPadding(dp(6), dp(3), dp(6), dp(3));
@@ -402,6 +402,12 @@ public final class PersonalActivity extends Activity {
         try {
           final JSONObject result = Api.request(owner, "/api/personal", null).json;
           if (!owner.profileId.equals(result.optString("profileId"))) throw new Api.Failure(409, "Choose your profile again.");
+          List<JSONObject> updated = new ArrayList<>();
+          JSONArray rows = result.optJSONArray("items");
+          if (rows != null) for (int i=0;i<rows.length();i++) {
+            JSONObject item=rows.optJSONObject(i);
+            if(item!=null && item.optString("id").length()==32)updated.add(item);
+          }
           runOnUiThread(new Runnable() {
             public void run() {
               if (!current()) return;
@@ -413,13 +419,9 @@ public final class PersonalActivity extends Activity {
               artworkPending = result.optBoolean("processing");
               JSONObject master = result.optJSONObject("master");
               folderOffline = master != null && "offline".equals(master.optString("state"));
-              JSONArray rows = result.optJSONArray("items");
               catalog.clear();
               folders.clear();
-              if (rows != null) for (int i = 0; i < rows.length(); i++) {
-                JSONObject item = rows.optJSONObject(i);
-                if (item != null && item.optString("id").matches("[a-f0-9]{32}")) catalog.add(item);
-              }
+              catalog.addAll(updated);
               JSONArray paths = result.optJSONArray("folders");
               if (paths != null) for (int i = 0; i < paths.length(); i++) {
                 String path = paths.optString(i, "");
@@ -786,7 +788,10 @@ public final class PersonalActivity extends Activity {
     panel.addView(header);
     ImageView view = new ImageView(this);
     view.setScaleType(ImageView.ScaleType.FIT_CENTER);
-    panel.addView(view, new LinearLayout.LayoutParams(-1, 0, 1));
+    FrameLayout photoArea = new FrameLayout(this);
+    photoArea.setFocusable(true);
+    photoArea.addView(view,new FrameLayout.LayoutParams(-1,-1));
+    panel.addView(photoArea, new LinearLayout.LayoutParams(-1, 0, 1));
     LinearLayout controls = Ui.row(this);
     controls.setGravity(Gravity.CENTER);
     int[] index = {start};
@@ -799,67 +804,147 @@ public final class PersonalActivity extends Activity {
     controls.addView(note);
     Ui.addButton(controls, next);
     panel.addView(controls);
+    boolean motion=app.store.getBoolean("advancedEffects",false);
+    float[] scale={1f};
+    boolean[] fullscreen={false};
+    Runnable zoomIn=()->{
+      scale[0]=Math.min(5f,scale[0]*1.25f);
+      scalePhoto(view,scale[0],motion);
+    };
+    Runnable zoomOut=()->{
+      scale[0]=Math.max(1f,scale[0]/1.25f);
+      scalePhoto(view,scale[0],motion);
+    };
+    Ui.addButton(header,Ui.button(this,"Zoom −",zoomOut));
+    Ui.addButton(header,Ui.button(this,"Zoom +",zoomIn));
+    Runnable toggleFullscreen=()->{
+      fullscreen[0]=!fullscreen[0];
+      int visibility=fullscreen[0]?View.GONE:View.VISIBLE;
+      header.setVisibility(visibility);
+      controls.setVisibility(visibility);
+      panel.setPadding(fullscreen[0]?0:dp(24),fullscreen[0]?0:dp(12),
+          fullscreen[0]?0:dp(24),fullscreen[0]?0:dp(12));
+      photoArea.requestFocus();
+    };
+    Ui.addButton(header,Ui.button(this,"Fullscreen",toggleFullscreen));
+    Runnable[] pending = {null};
+    long[] lastMove = {0};
     Runnable render = () -> {
       JSONObject item = photos.get(index[0]);
+      scale[0]=1f;
+      scalePhoto(view,1f,false);
       caption.setText(title(item));
       previous.setEnabled(index[0] > 0);
       next.setEnabled(index[0] + 1 < photos.size());
-      view.setImageDrawable(null);
-      view.setTag("");
+      String preview=thumbnail(item);
+      app.images.load(view, owner, preview, dp(640), dp(360));
       view.setContentDescription(title(item));
       int number = index[0] + 1, version = ++photoVersion;
       note.setText("Opening photo…");
-      worker.execute(() -> {
+      if(pending[0]!=null)ui.removeCallbacks(pending[0]);
+      pending[0]=() -> worker.execute(() -> {
         if (version != photoVersion || !current()) return;
-        final Bitmap bitmap = item.optBoolean("preview") ? decodePhoto(item.optString("id")) : null;
+        final Bitmap bitmap = item.optBoolean("preview") ? decodePhoto(item.optString("id"),version) : null;
         runOnUiThread(() -> {
-          if (!current() || !dialog.isShowing() || version != photoVersion) return;
-          view.setImageBitmap(bitmap);
-          String backup = bitmap == null ? thumbnail(item) : "";
-          if (!backup.isEmpty()) app.images.load(view, owner, backup, dp(640), dp(360));
-          note.setText(bitmap == null && backup.isEmpty()
+          if (!current() || !dialog.isShowing() || version != photoVersion) {
+            if(bitmap!=null)bitmap.recycle();
+            return;
+          }
+          if(bitmap!=null){
+            view.setTag("");view.setImageBitmap(bitmap);
+            if(motion){view.setAlpha(.85f);view.animate().alpha(1f).setDuration(130).start();}
+          }
+          note.setText(bitmap == null && preview.isEmpty()
               ? "This device cannot preview this photo." : number + " / " + photos.size());
         });
       });
+      if (lastMove[0] == 0) pending[0].run();
+      else ui.postDelayed(pending[0], 145);
     };
     previous.setOnClickListener(viewClicked -> { if (index[0] > 0) { index[0]--; render.run(); } });
     next.setOnClickListener(viewClicked -> { if (index[0] + 1 < photos.size()) { index[0]++; render.run(); } });
     dialog.setOnKeyListener((window, key, event) -> {
+      if(key==KeyEvent.KEYCODE_F || (fullscreen[0] && (key==KeyEvent.KEYCODE_BACK || key==KeyEvent.KEYCODE_ESCAPE))){
+        if(event.getAction()==KeyEvent.ACTION_UP)toggleFullscreen.run();
+        return true;
+      }
+      if (!photoArea.hasFocus() && !fullscreen[0]) return false;
+      if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
+        if (event.getAction() == KeyEvent.ACTION_UP) {
+          if (fullscreen[0]) toggleFullscreen.run();
+          else close.requestFocus();
+        }
+        return true;
+      }
+      if(key==KeyEvent.KEYCODE_DPAD_UP || key==KeyEvent.KEYCODE_DPAD_DOWN){
+        if(event.getAction()==KeyEvent.ACTION_DOWN){
+          if(key==KeyEvent.KEYCODE_DPAD_UP)zoomIn.run();else zoomOut.run();
+        }
+        return true;
+      }
       if (key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) return false;
-      if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-        if (key == KeyEvent.KEYCODE_DPAD_LEFT) previous.performClick();
-        else next.performClick();
+      if (event.getAction() == KeyEvent.ACTION_DOWN) {
+        long now=android.os.SystemClock.uptimeMillis();
+        int repeat=event.getRepeatCount();
+        if(repeat==0 || now-lastMove[0]>=135){
+          lastMove[0]=now;
+          int[] steps={1,2,4,7,10};
+          int delta=steps[Math.min(steps.length-1,repeat/4)];
+          int target=Math.max(0,Math.min(photos.size()-1,index[0]+(key==KeyEvent.KEYCODE_DPAD_LEFT?-delta:delta)));
+          if(target!=index[0]){index[0]=target;render.run();}
+        }
       }
       return true;
     });
-    dialog.setOnDismissListener(value -> { photoVersion++; view.setImageDrawable(null); photoDialog = null; });
+    dialog.setOnDismissListener(value -> {
+      photoVersion++;
+      if(pending[0]!=null)ui.removeCallbacks(pending[0]);
+      view.setTag("");view.setImageDrawable(null);photoDialog=null;
+    });
     dialog.setContentView(panel);
     dialog.show();
     dialog.getWindow().setLayout(-1, -1);
-    close.requestFocus();
+    photoArea.requestFocus();
     render.run();
   }
 
-  private Bitmap decodePhoto(String id) {
+  private void scalePhoto(ImageView image,float scale,boolean motion){
+    image.animate().cancel();
+    image.setAlpha(1f);
+    if(motion)image.animate().scaleX(scale).scaleY(scale).setDuration(110).start();
+    else {image.setScaleX(scale);image.setScaleY(scale);}
+  }
+
+  private Bitmap decodePhoto(String id, int version) {
+    java.io.File temporary=null;
     try {
+      temporary=java.io.File.createTempFile("photo-", ".tmp", getCacheDir());
+      HttpURLConnection connection=Api.open(owner,"/personal-file/"+id+"?view=1");
+      try(InputStream input=connection.getInputStream(); java.io.FileOutputStream output=new java.io.FileOutputStream(temporary)){
+        byte[] buffer=new byte[32768];
+        long bytes=0;
+        for(int read;(read=input.read(buffer))>=0;){
+          if(version!=photoVersion || (bytes+=read)>96L*1024*1024)return null;
+          output.write(buffer,0,read);
+        }
+      }finally{connection.disconnect();}
+      if(version!=photoVersion)return null;
       BitmapFactory.Options options = new BitmapFactory.Options();
       options.inJustDecodeBounds = true;
-      decode(id, options);
+      BitmapFactory.decodeFile(temporary.getPath(), options);
       if (options.outWidth <= 0 || options.outHeight <= 0) return null;
       options.inSampleSize = 1;
-      while (options.outWidth / options.inSampleSize > 1600 || options.outHeight / options.inSampleSize > 1000)
+      int screenWidth=getResources().getDisplayMetrics().widthPixels;
+      int screenHeight=getResources().getDisplayMetrics().heightPixels;
+      double fit=Math.min(1.0, Math.min((double)screenWidth/options.outWidth,(double)screenHeight/options.outHeight));
+      while (options.outWidth/options.inSampleSize/2 >= options.outWidth*fit &&
+             (long)(options.outWidth/options.inSampleSize)*(options.outHeight/options.inSampleSize)>2_000_000)
         options.inSampleSize *= 2;
       options.inJustDecodeBounds = false;
       options.inPreferredConfig = Bitmap.Config.RGB_565;
-      return decode(id, options);
+      return BitmapFactory.decodeFile(temporary.getPath(),options);
     } catch (IOException | OutOfMemoryError ignored) { return null; }
-  }
-
-  private Bitmap decode(String id, BitmapFactory.Options options) throws IOException {
-    HttpURLConnection connection = Api.open(owner, "/personal-file/" + id);
-    try (InputStream in = connection.getInputStream()) {
-      return BitmapFactory.decodeStream(in, null, options);
-    } finally { connection.disconnect(); }
+    finally {if(temporary!=null)temporary.delete();}
   }
 
   @Override protected void onDestroy() {

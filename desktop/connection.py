@@ -12,7 +12,7 @@ import tempfile
 import time
 import urllib.parse
 
-VERSION = '1.5.2'
+VERSION = '1.5.4'
 
 
 def server_name(value):
@@ -179,4 +179,10 @@ def discover(last=None):
             for candidate in pool.map(confirm, pending.items()):
                 if candidate and not any(x['id'] == candidate['id'] for x in results):
                     results.append(candidate)
+    if not results:
+        # Same-computer discovery still works if the OS blocks UDP broadcast.
+        try:
+            results.append(verify_server('http://127.0.0.1:8000'))
+        except (OSError, ValueError):
+            pass
     return results

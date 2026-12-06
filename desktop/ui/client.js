@@ -5,8 +5,20 @@ const results = $('#servers');
 const status = $('#discovery-status');
 const error = $('#connection-error');
 let connecting = false;
-let searchEpoch = 0;
 let remembered = null;
+let previousServer = null;
+let ready = false;
+let searching = false;
+let searchTimer;
+let retryDelay = 3000;
+let displayedServers = '';
+
+function queueSearch(delay = retryDelay) {
+  clearTimeout(searchTimer);
+  if (ready && !connecting && !document.hidden) {
+    searchTimer = setTimeout(() => search(false, true), delay);
+  }
+}
 
 function deviceIcon(type) {
   const shapes = {
@@ -87,7 +99,7 @@ function setConnecting(busy) {
 async function connect(server) {
   if (connecting) return;
   const trigger = document.activeElement;
-  searchEpoch++;
+  clearTimeout(searchTimer);
   showError();
   setConnecting(true);
   try {
@@ -98,32 +110,55 @@ async function connect(server) {
     showDiscovery(results.childElementCount ? 'Choose a server below.' : 'Search for servers or enter an address.');
     showError(failure.message);
     trigger.focus();
+    queueSearch();
   }
 }
 
-async function search(auto = false) {
-  if (connecting) return;
-  const epoch = ++searchEpoch;
-  showError();
-  showDiscovery('Looking on your network…', true);
-  results.replaceChildren();
+async function search(auto = false, quiet = false) {
+  if (connecting || searching) return;
+  searching = true;
+  clearTimeout(searchTimer);
+  if (!quiet) {
+    showError();
+    showDiscovery('Looking on your network…', true);
+  }
   try {
     const {servers} = await request('discover');
-    if (epoch !== searchEpoch) return;
-    for (const server of servers) results.append(serverRow(server));
-    showDiscovery(servers.length ? 'Choose a server below.' : 'No servers found on your network.');
-    const previous = remembered && servers.find(server => server.id === remembered.id);
-    if (auto && (previous || !remembered && servers.length === 1)) connect(previous || servers[0]);
-    if (location.hash === '#offline' && !servers.length)
-      showError('Your server went offline. Start it again, then choose Reconnect or search the network.');
+    if (connecting) return;
+    const snapshot = JSON.stringify(servers);
+    // Keep active buttons and open details intact when a background search refreshes the list.
+    if (snapshot !== displayedServers && (!quiet || (!results.contains(document.activeElement)
+        && !results.querySelector('details[open]')))) {
+      results.replaceChildren(...servers.map(serverRow));
+      displayedServers = snapshot;
+    }
+    const available = results.childElementCount;
+    showDiscovery(available ? 'Choose a server below.' : location.hash === '#offline'
+      ? 'Your server went offline. It will appear here when it is available again.'
+      : 'Waiting for a server on your network…');
+    retryDelay = available ? 20000 : Math.min(20000, retryDelay * 2);
+    previousServer = remembered && servers.find(server => server.id === remembered.id);
+    if (auto && !document.hidden && !document.querySelector('dialog[open]')
+        && document.activeElement !== $('#address') && (previousServer || !remembered && servers.length === 1)) {
+      await connect(previousServer || servers[0]);
+    }
   } catch (failure) {
-    if (epoch !== searchEpoch) return;
-    showDiscovery('Discovery is unavailable.');
-    showError(failure.message);
+    if (!quiet) {
+      showDiscovery('Discovery is unavailable.');
+      showError(failure.message);
+    }
+  } finally {
+    searching = false;
+    queueSearch();
   }
 }
 
-$('#discover').onclick = () => search();
+$('#discover').onclick = () => {
+  retryDelay = 3000;
+  search();
+};
+document.addEventListener('visibilitychange', () => queueSearch(0));
+window.addEventListener('online', () => queueSearch(0));
 $('#connect-form').onsubmit = event => {
   event.preventDefault();
   connect({url: $('#address').value.trim()});
@@ -140,6 +175,7 @@ window.addEventListener('pywebviewready', async () => {
     showError(failure.message);
     return;
   }
+  ready = true;
   $('.version').textContent = 'v' + state.version;
   if (state.lastServer) {
     remembered = state.lastServer;
@@ -147,9 +183,9 @@ window.addEventListener('pywebviewready', async () => {
     $('#saved-address').textContent = state.lastServer.name || 'LocalCinema';
     $('#saved-server').classList.remove('hidden');
     $('#reconnect').onclick = async () => {
-      await search(true);
-      if (!connecting && !results.childElementCount) connect(state.lastServer);
+      if (!previousServer) await search();
+      if (!connecting) await connect(previousServer || remembered);
     };
   }
-  search(location.hash !== '#choose');
+  search(location.hash !== '#choose' && location.hash !== '#updates');
 });

@@ -18,6 +18,15 @@ import urllib.request
 from connection import VERSION, user_home, atomic_json, private_address, normalize_address, verify_server, local_ips, discover, server_name
 
 
+def media_tools_path(configured=''):
+    locations = [configured] if configured else []
+    local = os.environ.get('LOCALAPPDATA')
+    if os.name == 'nt' and local:
+        locations.append(str(Path(local) / 'Microsoft' / 'WinGet' / 'Links'))
+    locations.append(os.environ.get('PATH', ''))
+    return os.pathsep.join(locations)
+
+
 class Manager:
     START_TIMEOUT = 20
 
@@ -287,8 +296,7 @@ class Manager:
             env['LOCALCINEMA_STOP_FILE'] = str(self.stop_file)
             env['LOCALCINEMA_READY_FILE'] = str(self.stop_file.with_suffix('.ready'))
             env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
-            if self.config['tools']:
-                env['PATH'] = self.config['tools'] + os.pathsep + env.get('PATH', '')
+            env['PATH'] = media_tools_path(self.config['tools'])
             args = self.command or ([sys.executable] if getattr(sys, 'frozen', False)
                     else [sys.executable, str(Path(__file__).with_name('main.py'))])
             try:
@@ -332,7 +340,7 @@ class Manager:
                 server_path = str(Path(__file__).resolve().parents[1] / 'server')
                 if server_path not in sys.path:sys.path.insert(0,server_path)
             from compatibility import plan
-            job = plan(self.config['media'],filename,Path(self.config['data'])/'.media_server_data',self.config['tools'])
+            job = plan(self.config['media'],filename,Path(self.config['data'])/'.media_server_data',media_tools_path(self.config['tools']))
             log = (self.home/'compatibility.log').open('w',encoding='utf-8')
             try:
                 self.compat_process = subprocess.Popen(job['args'],stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -394,7 +402,7 @@ class Manager:
         except OSError:
             pass
         tools = self.config['tools']
-        ffmpeg = shutil.which('ffmpeg', path=tools + os.pathsep + os.environ.get('PATH', ''))
+        ffmpeg = shutil.which('ffmpeg', path=media_tools_path(tools))
         return {'version': VERSION, 'config': self.config, 'online': online, 'owned': self.running,
                 'urls': [f'http://{x}:{port}' for x in local_ips()],
                 'localUrl': f'http://127.0.0.1:{port}', 'metadata': configured,

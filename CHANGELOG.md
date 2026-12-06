@@ -1,5 +1,21 @@
 # Changes
 
+## 1.5.4
+
+- Added wheel, button and remote-key zoom, panning and a fullscreen photo viewer with a toolbar that stays out of the way.
+- Gallery previews preserve their aspect ratio. The server caches display-sized copies of large photos and supplies the original for deep browser zoom or download.
+- Added viewer settings for playback presentation and reduced-effects preferences. Windows Server setup can install FFmpeg through WinGet and use it automatically.
+- Windows, Ubuntu and Android clients can detect a server that starts while their discovery screen is open. Media downloads use bounded streaming buffers.
+- A single signed Android package serves phones and TV with the existing application identity and an updated target SDK.
+
+## 1.5.3
+
+- Warm the visible Personal Media thumbnails first and start loading the selected original as soon as the viewer opens.
+
+- Personal Media uses bounded thumbnail images and updates visible cards without rebuilding the gallery. Thumbnails fit their cards without cropping.
+- PhotoSwipe fits the full photo inside the viewer. Adjacent slides use small previews, and held arrow keys accelerate through the gallery.
+- When FFmpeg cannot produce a video preview, LocalCinema can use the Windows Shell thumbnail provider or Linux thumbnail cache and compatible installed thumbnailers.
+
 ## 1.5.2
 
 - Restored the original Video.js error dialog with Retry and Back to library.

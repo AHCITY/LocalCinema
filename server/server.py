@@ -701,16 +701,18 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/personal':
             if self.headers.get('X-Profile-ID', profile['id']) != profile['id']:
                 return self.send_json({'error': 'Your profile changed. Open Personal Media again.'}, 409)
+            requested = urllib.parse.parse_qs(parsed.query).get('art', [''])[0][:2112]
+            priority = [key for key in requested.split(',') if personal_media.IDENTIFIER.fullmatch(key)]
             return self.send_json({'profileId': profile['id'], 'profileName': profile['name'],
                                    'limit': personal_media.MAX_BYTES,
-                                   **self.server.get_personal_store().view(profile['id'])})
+                                   **self.server.get_personal_store().view(profile['id'], priority)})
         if path.startswith('/personal-thumb/'):
             if self.headers.get('X-Profile-ID', profile['id']) != profile['id']:
                 return self.empty_not_found()
             key = path.removeprefix('/personal-thumb/')
             version = urllib.parse.parse_qs(parsed.query).get('v', [None])[0]
             thumb = self.server.get_personal_store().thumbnail(profile['id'], key, version)
-            return self.serve_file(thumb, IMAGE_TYPES[thumb.suffix.lower()]) if thumb else self.empty_not_found()
+            return self.serve_file(thumb, IMAGE_TYPES[thumb.suffix.lower()], revalidate=True) if thumb else self.empty_not_found()
         if path.startswith('/personal-file/'):
             if self.headers.get('X-Profile-ID', profile['id']) != profile['id']:
                 return self.empty_not_found()
@@ -718,9 +720,15 @@ class Handler(BaseHTTPRequestHandler):
             if not item:
                 return self.empty_not_found()
             entry, source = item
-            download = not entry['preview'] or urllib.parse.parse_qs(parsed.query).get('download') == ['1']
+            query = urllib.parse.parse_qs(parsed.query)
+            download = not entry['preview'] or query.get('download') == ['1']
+            if not download and entry['kind']=='photo' and query.get('view') == ['1']:
+                display = self.server.get_personal_store().display_photo(profile['id'], entry['id'])
+                if display:
+                    return self.serve_file(display, 'image/jpeg', revalidate=True)
             return self.serve_file(source, 'application/octet-stream' if download else entry['mime'],
-                                   ranges=True, download_name=entry['name'] if download else None)
+                                   ranges=True, download_name=entry['name'] if download else None,
+                                   revalidate=entry['kind']=='photo' and not download)
         if path == "/api/library":
             try:
                 artwork_only = parsed.query == 'artwork=1'
@@ -1151,15 +1159,22 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.send_json({'error': 'Invalid media upload parameters.'}, 400)
 
-    def serve_file(self, path: Path, mime: str, ranges=False, cache_ttl=0, download_name=None):
+    def serve_file(self, path: Path, mime: str, ranges=False, cache_ttl=0, download_name=None, revalidate=False):
         headers_sent = False
         try:
             # Open before sending success headers; stat and stream the same file handle.
-            with path.open("rb") as f:
+            with path.open("rb", buffering=0) as f:
                 stat = os.fstat(f.fileno())
                 size = stat.st_size
                 etag = f'"{stat.st_mtime_ns:x}-{size:x}"'
                 modified = self.date_time_string(stat.st_mtime)
+                if revalidate and self.headers.get('If-None-Match') == etag and not self.headers.get('Range'):
+                    self.send_response(304)
+                    self.send_header('ETag', etag)
+                    self.send_header('Cache-Control', 'private, no-cache')
+                    self.send_header('Vary', 'Cookie, X-Profile-ID')
+                    self.end_headers()
+                    return
                 start, end, status = 0, size - 1, 200
                 range_header = self.headers.get("Range") if ranges and self.command != "HEAD" else None
                 if_range = self.headers.get("If-Range")
@@ -1196,28 +1211,49 @@ class Handler(BaseHTTPRequestHandler):
                 if download_name is not None:
                     name = urllib.parse.quote(download_name, safe='')
                     self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + name)
-                self.send_header("Cache-Control", f"private, max-age={cache_ttl}" if cache_ttl else "no-store")
+                if revalidate:
+                    self.send_header('Cache-Control', 'private, no-cache')
+                    self.send_header('Vary', 'Cookie, X-Profile-ID')
+                else:
+                    self.send_header("Cache-Control", f"private, max-age={cache_ttl}" if cache_ttl else "no-store")
                 self.end_headers()
                 headers_sent = True
-                if self.command == "HEAD":
-                    return
-                f.seek(start)
                 remaining = max(0, end - start + 1)
-                while remaining > 0:
-                    chunk = f.read(min(128 * 1024, remaining))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    remaining -= len(chunk)
+                if self.command == "HEAD" or not remaining:
+                    return
+                sent = self.write_file_body(f, start, remaining)
+                if sent != remaining:
+                    self.close_connection = True
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
-            pass
+            self.close_connection = True
         except OSError:
             # Never append a second HTTP response to an interrupted media body.
+            self.close_connection = True
             if not headers_sent and not self.wfile.closed:
                 try:
                     self.empty_not_found()
                 except OSError:
                     pass
+
+    def write_file_body(self, source, offset, length):
+        timeout = self.connection.gettimeout()
+        self.connection.settimeout(30)
+        try:
+            if hasattr(os, 'sendfile') and length >= 256 * 1024 and not self.wbufsize:
+                self.wfile.flush()
+                return self.connection.sendfile(source, offset=offset, count=length)
+            source.seek(offset)
+            buffer = memoryview(bytearray(min(length, 256 * 1024)))
+            remaining = length
+            while remaining:
+                read = source.readinto(buffer[:remaining])
+                if not read:
+                    break
+                self.wfile.write(buffer[:read])
+                remaining -= read
+            return length - remaining
+        finally:
+            self.connection.settimeout(timeout)
 
     def empty_not_found(self):
         self.send_response(404)

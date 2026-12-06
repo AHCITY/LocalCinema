@@ -8,11 +8,11 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '1.5.2'
+VERSION = '1.5.4'
 SERVER_FILES = (
     '.env.example', 'app.css', 'app.js', 'bootstrap.js', 'brand.png', 'compatibility.py',
     'downloads.py', 'index.html', 'lan_discovery.py', 'legacy.html', 'legacy.js',
-    'personal.html', 'personal.css', 'personal.js', 'personal-library.js', 'personal_media.py',
+    'personal.html', 'personal.css', 'personal.js', 'personal-library.js', 'personal_media.py', 'system_thumbnails.py',
     'player.css', 'progressive_mp4.py', 'server.py', 'start.bat',
 )
 
@@ -49,8 +49,8 @@ def package(output):
         if invalid is not None:
             raise ValueError(f'Corrupt ZIP entry: {invalid}')
 
-    apk = output / f'LocalCinema-TV-v{VERSION}-debug.apk'
-    shutil.copy2(ROOT / 'android/dist/LocalCinema-TV-debug.apk', apk)
+    apk = output / f'LocalCinema-Android-v{VERSION}.apk'
+    shutil.copy2(ROOT / 'android/dist/LocalCinema-Android-release.apk', apk)
     for path in (archive_path, apk):
         print(f'{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}')
 

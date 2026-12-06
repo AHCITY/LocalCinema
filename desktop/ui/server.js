@@ -238,7 +238,7 @@ async function showMaster(){
   $('#remove-master').disabled=!folder;
   const masterState=catalog.master&&catalog.master.state;
   $('#master-folder').textContent=folder?folder.path+(masterState==='offline'?' · Unavailable':(catalog.indexing?' · Indexing…':'')):'No server folder selected.';
-  $('#personal-usage').textContent=fileSize(usage.uploads)+' imported · '+fileSize(usage.thumbnails)+' thumbnail cache';
+  $('#personal-usage').textContent=fileSize(usage.uploads)+' imported · '+fileSize(usage.thumbnails+(usage.displayCache||0))+' preview cache';
 }
 $('#folder-profile').onchange=()=>showMaster();
 $('#choose-master').onclick=async()=>{const result=await action('personal-folder-pick',$('#folder-profile').value);if(result&&result.saved){toast('Folder selected. Indexing runs in the background.');showMaster();}};

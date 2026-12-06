@@ -1,6 +1,8 @@
-# LocalCinema Android TV
+# LocalCinema for Android and Android TV
 
-Native Java Views + MediaPlayer/SurfaceView, minSdk 14, targetSdk 28, compileSdk 35. No runtime library dependencies or Google Play Services. Android 5.0/API 21 is the primary emulator target. API declarations do not prove compatibility with every vendor firmware.
+Install the same `LocalCinema-Android-v<version>.apk` on phones and Android TV devices. The APK uses framework Java Views and MediaPlayer/SurfaceView with no runtime library dependencies or native libraries. It declares minSdk 14, targets API 35, and keeps Android 5.0/API 21 as the primary legacy test target. Playback formats depend on the device decoder.
+
+Android 15 requires sideloaded apps to target at least API 24. LocalCinema targets API 35 and keeps the existing `tv.localcinema` package and signing certificate for in-place upgrades. Android's installer and device policies still govern installation. [Android 15 installation rules](https://developer.android.com/about/versions/15/behavior-changes-all#minimum-target-api-level) · [Android app signing](https://developer.android.com/studio/publish/app-signing)
 
 ## Build
 
@@ -13,10 +15,12 @@ python build.py --jdk C:\Path\To\jdk-17 --sdk C:\Path\To\Android\Sdk
 The script runs aapt2, javac, D8, zipalign and apksigner, includes v1 signing for old Android, and writes `dist/LocalCinema-TV-debug.apk`. An existing private `debug.keystore` is reused; otherwise one is created locally. Never commit signing keys. `JAVA_HOME`, `ANDROID_HOME` and `LOCALCINEMA_TOOLS` can supply tool paths.
 
 ```powershell
-python build.py --release --jdk C:\Path\To\jdk-17 --sdk C:\Path\To\Android\Sdk
+python build.py --release --existing-signing-key --jdk C:\Path\To\jdk-17 --sdk C:\Path\To\Android\Sdk
 ```
 
-Without signing configuration this produces an **unsigned, non-installable** release APK. Set `LC_KEYSTORE`, `LC_KEY_ALIAS`, `LC_STORE_PASSWORD`, `LC_KEY_PASSWORD` in your private build environment to sign it. A different signing key cannot update an existing installation. The optional Gradle project uses AGP 8.7.3/JDK 17; the manual SDK build is the verified path.
+This produces the non-debuggable `dist/LocalCinema-Android-release.apk`. Restore the original private `debug.keystore` used for shipped APKs before building an upgrade. The build checks its certificate against previously distributed LocalCinema APKs. A folder or certificate label containing “Debug” does not make the release APK debuggable.
+
+For a separate distribution, `--release` accepts `LC_KEYSTORE`, `LC_KEY_ALIAS`, `LC_STORE_PASSWORD` and `LC_KEY_PASSWORD` from a private build environment. With no signing configuration it produces an unsigned APK. The optional Gradle project uses AGP 8.7.3/JDK 17.
 
 ## Navigation and playback
 
@@ -26,7 +30,7 @@ While controls are hidden, OK toggles play and pause, Up or Down reveals the con
 
 Auto fills near-matching aspect ratios with at most 6% total cropping on an axis and uses Fit for other ratios. Crop preserves proportions. Stretch permits distortion. Encoded black bars cannot be detected reliably or removed automatically.
 
-Track selection requires supported platform APIs/containers; timed text support is limited to the framework decoder. External trailers require a suitable installed application and internet. Unsupported codecs are not transcoded. The app is landscape/TV-oriented; phones should use the website.
+Track selection requires supported platform APIs and containers. Timed text support depends on the framework decoder. External trailers require a suitable installed application and internet. The native UI uses landscape orientation, including on phones. The web client also supports portrait mode.
 
 ## Storage and synchronization
 

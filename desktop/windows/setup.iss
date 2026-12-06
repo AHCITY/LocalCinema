@@ -4,7 +4,7 @@
 #ifndef Prerequisites
   #define Prerequisites "..\build\prerequisites"
 #endif
-#define AppVersion "1.5.2"
+#define AppVersion "1.5.4"
 #ifndef ProductId
   #define ProductId "LocalCinema.Complete"
 #endif
@@ -55,6 +55,7 @@ Name: "{autodesktop}\LocalCinema"; Filename: "{app}\Client\LocalCinema.exe"; Tas
 Name: "{group}\LocalCinema Server"; Filename: "{app}\Server\LocalCinema.Server.exe"; Components: server
 Name: "{autodesktop}\LocalCinema Server"; Filename: "{app}\Server\LocalCinema.Server.exe"; Tasks: desktopicon; Components: server
 [Run]
+Filename: "{localappdata}\Microsoft\WindowsApps\winget.exe"; Parameters: "install --exact --id Gyan.FFmpeg.Essentials --version 9.0.2 --scope user --source winget --silent --accept-source-agreements --accept-package-agreements --disable-interactivity"; Flags: runhidden waituntilterminated skipifdoesntexist; Components: server; Check: NeedsMediaTools; StatusMsg: "Installing FFmpeg for LocalCinema Server..."
 Filename: "{app}\Client\LocalCinema.exe"; Description: "Open LocalCinema"; Flags: nowait postinstall skipifsilent; Components: client
 Filename: "{app}\Server\LocalCinema.Server.exe"; Description: "Open LocalCinema Server"; Flags: nowait postinstall skipifsilent; Components: server
 [Code]
@@ -110,6 +111,15 @@ function HasDotNet: Boolean;
 var Release: Cardinal;
 begin
   Result := RegQueryDWordValue(HKLM32, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', Release) and (Release >= 528040);
+end;
+
+function NeedsMediaTools: Boolean;
+var LinkDir: String;
+begin
+  LinkDir := ExpandConstant('{localappdata}\Microsoft\WinGet\Links\');
+  Result := not ((FileExists(LinkDir + 'ffmpeg.exe') and FileExists(LinkDir + 'ffprobe.exe')) or
+    ((FileSearch('ffmpeg.exe', GetEnv('PATH')) <> '') and
+     (FileSearch('ffprobe.exe', GetEnv('PATH')) <> '')));
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

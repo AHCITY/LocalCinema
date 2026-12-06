@@ -25,6 +25,14 @@ main{width:100%;margin:0;padding:0}main>:not(.featured){width:min(calc(100% - 2 
 .footer-note label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
 .footer-note input{accent-color:#c81038}
 body.effects-off *,body.effects-off *::before,body.effects-off *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+.viewer-settings{width:min(380px,calc(100% - 26px));padding:20px}
+.viewer-settings header,.viewer-settings label{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.viewer-settings header h2{margin:0}
+.viewer-settings label{margin-top:14px;padding:12px 0 0;border-top:1px solid var(--line);font-size:14px}
+.viewer-settings input{accent-color:#e50914}
+.viewer-settings select{color:var(--text);background:var(--surface);border:1px solid var(--line);padding:7px}
+body:not(.effects-off) .player:not(.hidden){animation:lc-player-enter .16s ease-out}
+@keyframes lc-player-enter{from{opacity:.65}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference){
   body:not(.effects-off) .details-dialog[open],body:not(.effects-off) .personal-context{animation:lc-fade-in .19s ease-out}
   @keyframes lc-fade-in{from{opacity:0}to{opacity:1}}
