@@ -35,7 +35,10 @@ jobs:
       - name: GTK native UI smoke test
         env:
           PYTHONPATH: /usr/share/localcinema/vendor
-        run: xvfb-run -a /usr/bin/python3 desktop/tests/smoke_webview.py
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          PYWEBVIEW_LOG: debug
+        run: dbus-run-session -- xvfb-run -a /usr/bin/python3 desktop/tests/smoke_webview.py
       - name: Upload package verification artifacts
         uses: actions/upload-artifact@v4
         with:
