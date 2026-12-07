@@ -160,16 +160,23 @@ def desktop():
                             atomic_json(destination, manager.diagnostics())
                         return {'ok': True, 'saved': bool(selected)}
                     elif action == 'personal-folder-pick':
-                        selected = window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=False)
+                        selected = window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=True)
                         if selected:
-                            folder = selected[0] if isinstance(selected, (tuple, list)) else selected
-                            manager.admin('personal-folder', {'profile': value, 'path': folder})
+                            folders = list(selected) if isinstance(selected, (tuple, list)) else [selected]
+                            manager.admin('personal-folder', {'profile': value, 'path': folders, 'operation': 'add'})
                         return {'ok': True, 'saved': bool(selected)}
                     elif action in {'status', 'rescan', 'profiles', 'personal-info', 'personal-thumbnail',
                                     'personal-order', 'personal-cache', 'main-list', 'main-thumbnail', 'main-order'}:
                         return {'ok': True, 'result': manager.admin(action, value)}
                     elif action == 'personal-folder-remove':
-                        return {'ok': True, 'result': manager.admin('personal-folder', {'profile': value, 'path': None})}
+                        return {'ok': True, 'result': manager.admin('personal-folder', {**value, 'operation': 'remove'})}
+                    elif action == 'main-folders-pick':
+                        selected = window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=True)
+                        if selected:
+                            manager.edit_media_folders(selected if isinstance(selected, (tuple, list)) else [selected])
+                        return {'ok': True, 'saved': bool(selected)}
+                    elif action == 'main-folder-remove':
+                        manager.edit_media_folders([value], remove=True)
                     elif action == 'browse':
                         folder = str(value or '')
                         if not Path(folder).is_dir():

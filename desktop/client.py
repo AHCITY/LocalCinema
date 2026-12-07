@@ -10,7 +10,7 @@ import threading
 import webbrowser
 import urllib.parse
 import webview
-from connection import VERSION, user_home, atomic_json, discover, verify_server, local_ips
+from connection import VERSION, user_home, atomic_json, discover, verify_server, local_ips, http_origin
 from native import attach_fullscreen
 from updates import Updates
 
@@ -42,15 +42,21 @@ def desktop():
             self.ready = threading.Event()
             self.lock = threading.Lock()
             self.menu_key = ''
+            self.menu_origin = None
         def request(self, action, value=None):
             self.ready.wait(5)
-            if action == 'home':
-                return {'ok': True, 'url': self.home_url+'#choose'}
-            if action in ('menu_servers','menu_verify','open_local_folder','library_update'):
+            if action in ('home','menu_servers','menu_verify','open_local_folder','library_update'):
                 value = value if isinstance(value,dict) else {}
-                if not self.menu_key or value.get('key') != self.menu_key:
+                current_url = window.get_current_url()
+                with self.lock:
+                    allowed = (self.menu_key and value.get('key') == self.menu_key
+                               and http_origin(current_url) == self.menu_origin
+                               and self.menu_origin == http_origin((config['lastServer'] or {}).get('url')))
+                if not allowed:
                     raise PermissionError('Use the LocalCinema viewer controls.')
                 try:
+                    if action == 'home':
+                        return {'ok': True, 'url': self.home_url+'#choose'}
                     if action == 'library_update':
                         release = updater.state()['release']
                         version = release['version'] if release else None
@@ -68,7 +74,7 @@ def desktop():
                             atomic_json(config_path, {'lastServer': found})
                             config['lastServer'] = found
                         return {'ok': True, 'url': found['url']}
-                    current = urllib.parse.urlsplit(window.get_current_url() or '')
+                    current = urllib.parse.urlsplit(current_url or '')
                     if current.hostname not in {'localhost','127.0.0.1','::1',*local_ips()}:
                         return {'ok':False,'error':'Choose a master folder on the computer running the server.'}
                     atomic_json(home / 'personal-folder-picker.request', {})
@@ -130,14 +136,24 @@ def desktop():
     attach_fullscreen(window)
     def loaded():
         url = (window.get_current_url() or '').split('#')[0]
-        if api.home_url is None:
-            api.home_url = url
-            api.ready.set()
-        if url != api.home_url:
-            # A connection action only: no administrator methods exist in this client.
-            source = (root / 'ui/viewer-tools.js').read_text(encoding='utf-8')
-            api.menu_key = secrets.token_hex(16)
-            window.run_js(source.replace('__LOCALCINEMA_KEY__',json.dumps(api.menu_key)))
+        with api.lock:
+            api.menu_key = ''
+            api.menu_origin = None
+            if api.home_url is None:
+                api.home_url = url
+                api.ready.set()
+            origin = http_origin(url)
+            if not origin or url == api.home_url or origin != http_origin((config['lastServer'] or {}).get('url')):
+                return
+            api.menu_origin = origin
+            key = api.menu_key = secrets.token_hex(16)
+        source = (root / 'ui/viewer-tools.js').read_text(encoding='utf-8')
+        # Recheck in the document to cover navigation between URL lookup and script execution.
+        scheme, host, port = origin
+        window.run_js(f'if (location.protocol === {json.dumps(scheme + ":")} && '
+                      f'location.hostname === {json.dumps(host)} && '
+                      f'Number(location.port || {443 if scheme == "https" else 80}) === {port}) {{'
+                      + source.replace('__LOCALCINEMA_KEY__', json.dumps(key)) + '}')
     window.events.loaded += loaded
     def close():
         closed.set()

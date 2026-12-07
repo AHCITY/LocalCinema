@@ -12,7 +12,18 @@ import tempfile
 import time
 import urllib.parse
 
-VERSION = '1.5.4'
+VERSION = '1.5.5'
+
+
+def http_origin(url):
+    try:
+        parsed = urllib.parse.urlsplit(url or '')
+        if parsed.scheme in ('http', 'https') and parsed.hostname and not (parsed.username or parsed.password):
+            host = f'[{parsed.hostname}]' if ':' in parsed.hostname else parsed.hostname
+            return parsed.scheme, host, parsed.port if parsed.port is not None else (443 if parsed.scheme == 'https' else 80)
+    except ValueError:
+        pass
+    return None
 
 
 def server_name(value):

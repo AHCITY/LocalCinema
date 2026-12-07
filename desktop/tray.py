@@ -9,7 +9,7 @@ def style_menu(menu):
 
     menu.ShowImageMargin = False
     menu.ShowCheckMargin = False
-    menu.Padding = Padding(5)
+    menu.Padding = Padding(3)
     if SystemInformation.HighContrast:
         return
 
@@ -112,19 +112,19 @@ class ServerTray:
             menu = ContextMenuStrip()
             style_menu(menu)
             self.status_item = ToolStripLabel('Server stopped')
-            self.status_item.Padding = Padding(8, 4, 8, 4)
+            self.status_item.Padding = Padding(7, 2, 7, 2)
             menu.Items.Add(self.status_item)
             menu.Items.Add(ToolStripSeparator())
             for label, callback in [
-                ('Open server manager', self.show),
+                ('Open server', self.show),
                 ('Open library', self.open_from_tray),
                 ('Start server', self.toggle),
-                ('Exit LocalCinema', self.exit),
+                ('Exit', self.exit),
             ]:
-                if label == 'Exit LocalCinema':
+                if label == 'Exit':
                     menu.Items.Add(ToolStripSeparator())
                 item = ToolStripMenuItem(label)
-                item.Padding = Padding(8, 4, 12, 4)
+                item.Padding = Padding(7, 2, 9, 2)
                 item.Click += lambda sender, args, call=callback: call()
                 menu.Items.Add(item)
                 if label == 'Start server':

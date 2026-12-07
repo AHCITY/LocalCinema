@@ -1317,6 +1317,10 @@ public final class MainActivity extends Activity {
   }
 
   private void showSettings() {
+    showSettings(0);
+  }
+
+  private void showSettings(int focus) {
     final String[] options = {
       "Switch profile",
       "Add profile",
@@ -1332,6 +1336,7 @@ public final class MainActivity extends Activity {
     };
     new CinemaDialog.Builder(this)
         .setTitle("Settings · " + app.session.name)
+        .focusItem(focus)
         .setItems(
             options,
             new DialogInterface.OnClickListener() {
@@ -1343,7 +1348,7 @@ public final class MainActivity extends Activity {
                   case 9:
                     boolean enabled=!app.store.getBoolean("advancedEffects",false);
                     app.store.edit().putBoolean("advancedEffects",enabled).apply();
-                    showSettings();
+                    showSettings(9);
                     break;
                   case 0:
                     final Api.Session old = app.session;
@@ -1409,8 +1414,13 @@ public final class MainActivity extends Activity {
                     scheduleDiscovery(0);
                     break;
                   case 8:
+                    String title = "About LocalCinema";
+                    try {
+                      String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                      if (version != null && !version.isEmpty()) title += " " + version;
+                    } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {}
                     new CinemaDialog.Builder(MainActivity.this)
-                        .setTitle("LocalCinema TV 1.2")
+                        .setTitle(title)
                         .setMessage(
                             "Original-quality playback from your home server.\n\n"
                                 + "Movie information uses TMDB. This product uses the TMDB API but"

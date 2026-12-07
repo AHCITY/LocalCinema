@@ -35,6 +35,11 @@ Artwork in Posters/Thumbnails mirrors the video's relative path, for example
 `Movies/Film.mp4` uses `Posters/Movies/Film.jpg`. Same-name images beside the
 video also work. JPG, PNG and WebP are supported.
 
+Under **Library**, stop sharing to add or remove additional movie and TV
+folders. Under **Manage media**, link Personal Media folders to one viewing
+profile or choose **All profiles** to share the linked originals with every
+profile, including profiles created later. Uploaded files keep their profile.
+
 For an existing server, select its original folder containing `.env` and
 `.media_server_data` under **Advanced library options > Profiles & saved artwork**.
 Keep the media root unchanged to retain video IDs. Stop the old server first,

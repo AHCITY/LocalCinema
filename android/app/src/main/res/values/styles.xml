@@ -20,4 +20,5 @@
     <item name="player_forward" type="id" />
     <item name="player_settings" type="id" />
     <item name="player_back" type="id" />
+    <item name="photo_area" type="id" />
 </resources>

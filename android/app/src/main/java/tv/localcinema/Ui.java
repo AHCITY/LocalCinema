@@ -2,6 +2,7 @@ package tv.localcinema;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.*;
@@ -54,6 +55,7 @@ public final class Ui {
   @SuppressWarnings("deprecation")
   private static void controlBackground(View view, int normal) {
     StateListDrawable states = new StateListDrawable();
+    states.addState(new int[] {-android.R.attr.state_enabled}, shape(normal == Color.TRANSPARENT ? normal : 0xff18191d, 0));
     states.addState(new int[] {android.R.attr.state_pressed}, shape(RED, FOCUS));
     states.addState(new int[] {android.R.attr.state_focused}, shape(normal == RED ? RED : 0xff383d48, FOCUS));
     states.addState(new int[] {}, shape(normal, 0));
@@ -68,7 +70,8 @@ public final class Ui {
   public static Button button(Context c, String title, final Runnable action) {
     Button b = new Button(c);
     b.setText(title);
-    b.setTextColor(Color.WHITE);
+    b.setTextColor(new ColorStateList(
+        new int[][] {{-android.R.attr.state_enabled}, {}}, new int[] {0xff9195a1, Color.WHITE}));
     b.setTextSize(16);
     b.setAllCaps(false);
     b.setMinHeight(dp(c, 48));
@@ -174,9 +177,11 @@ public final class Ui {
   }
 
   public static void full(Activity a) {
-    a.getWindow()
-        .setFlags(
-            WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
+    full(a.getWindow());
+  }
+
+  public static void full(Window window) {
+    window.setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
     int flags = View.SYSTEM_UI_FLAG_LOW_PROFILE;
     if (Build.VERSION.SDK_INT >= 16)
       flags |= View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION;
@@ -186,7 +191,7 @@ public final class Ui {
               | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
               | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
               | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
-    a.getWindow().getDecorView().setSystemUiVisibility(flags);
+    window.getDecorView().setSystemUiVisibility(flags);
   }
 
   public static TextView heading(Context c, String title) {

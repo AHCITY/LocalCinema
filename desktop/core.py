@@ -38,7 +38,7 @@ class Manager:
         self.config_path = self.home / 'desktop.json'
         defaults = {'media': str(self.home / 'Library'), 'data': str(self.home / 'Server'),
                     'port': 8000, 'autostart': False, 'lastServer': None, 'tools': '', 'trayNoticeShown': False,
-                    'serverName': '', 'advancedEffects': True}
+                    'serverName': '', 'advancedEffects': True, 'mediaFolders': []}
         fresh = not self.config_path.exists()
         try:
             saved = json.loads(self.config_path.read_text(encoding='utf-8'))
@@ -49,6 +49,9 @@ class Manager:
                         defaults[key] = value
                     elif key == 'port' and type(value) is int and 1024 <= value <= 65535:
                         defaults[key] = value
+                    elif key == 'mediaFolders' and isinstance(value, list):
+                        defaults[key] = [path for path in value[:64] if isinstance(path, str) and path
+                                         and not any(char in path for char in '\n\r\x00')]
                     elif key in ('autostart', 'trayNoticeShown', 'advancedEffects') and type(value) is bool:
                         defaults[key] = value
                     elif key == 'lastServer' and isinstance(value, dict) and isinstance(value.get('url'), str) and isinstance(value.get('id'), str):
@@ -83,7 +86,7 @@ class Manager:
 
     def save(self, changes):
         with self.lock:
-            if self.running and any(field in changes for field in ('media','data','tools','port')):
+            if self.running and any(field in changes for field in ('media','mediaFolders','data','tools','port')):
                 raise ValueError('Stop this server before changing its folders or port.')
             updated = dict(self.config)
             port = int(changes.get('port', updated['port']))
@@ -100,6 +103,27 @@ class Manager:
             updated.update(port=port, autostart=bool(changes.get('autostart', updated['autostart'])))
             if type(changes.get('advancedEffects')) is bool:
                 updated['advancedEffects']=changes['advancedEffects']
+            atomic_json(self.config_path, updated)
+            self.config = updated
+
+    def edit_media_folders(self, paths, remove=False):
+        with self.lock:
+            if self.running:
+                raise ValueError('Stop sharing before changing the Main Library folders.')
+            folders = list(self.config['mediaFolders'])
+            for value in paths:
+                if remove:
+                    folders = [path for path in folders if path != value]
+                    continue
+                path = Path(value).resolve(strict=True)
+                storage = (Path(self.config['data']) / '.media_server_data').resolve()
+                if not path.is_dir() or path == path.parent or path.is_relative_to(storage):
+                    raise ValueError('Choose an accessible media folder.')
+                if str(path) not in folders and path != Path(self.config['media']).resolve():
+                    folders.append(str(path))
+            if len(folders) > 64:
+                raise ValueError('Choose up to 64 additional library folders.')
+            updated = {**self.config, 'mediaFolders': folders}
             atomic_json(self.config_path, updated)
             self.config = updated
 
@@ -262,7 +286,7 @@ class Manager:
                 return
             self.error = ''
             media = Path(self.config['media'])
-            if not media.is_dir():
+            if not any(folder.is_dir() for folder in [media, *map(Path, self.config['mediaFolders'])]):
                 raise ValueError('Choose an existing media folder first.')
             with socket.socket() as probe:
                 if hasattr(socket, 'SO_EXCLUSIVEADDRUSE'):
@@ -300,7 +324,8 @@ class Manager:
             args = self.command or ([sys.executable] if getattr(sys, 'frozen', False)
                     else [sys.executable, str(Path(__file__).with_name('main.py'))])
             try:
-                self.process = subprocess.Popen([*args, '--backend', '--media', str(media), '--port', str(self.config['port']), '--host', '0.0.0.0'],
+                folders = [arg for path in self.config['mediaFolders'] for arg in ('--media-folder', path)]
+                self.process = subprocess.Popen([*args, '--backend', '--media', str(media), *folders, '--port', str(self.config['port']), '--host', '0.0.0.0'],
                     stdin=subprocess.DEVNULL, stdout=self.log_handle, stderr=subprocess.STDOUT,
                     env=env, encoding='utf-8', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             except OSError:
@@ -340,7 +365,12 @@ class Manager:
                 server_path = str(Path(__file__).resolve().parents[1] / 'server')
                 if server_path not in sys.path:sys.path.insert(0,server_path)
             from compatibility import plan
-            job = plan(self.config['media'],filename,Path(self.config['data'])/'.media_server_data',media_tools_path(self.config['tools']))
+            primary = Path(self.config['media']).resolve()
+            source = Path(filename).resolve(strict=True)
+            roots = [primary, *[Path(path).resolve() for path in self.config['mediaFolders']]]
+            root = next((path for path in roots if source.is_relative_to(path)), primary)
+            job = plan(root, source, Path(self.config['data'])/'.media_server_data',
+                       media_tools_path(self.config['tools']), namespaced=root != primary)
             log = (self.home/'compatibility.log').open('w',encoding='utf-8')
             try:
                 self.compat_process = subprocess.Popen(job['args'],stdin=subprocess.DEVNULL,stdout=log,stderr=log,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))

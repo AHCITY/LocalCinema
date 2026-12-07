@@ -8,7 +8,9 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
   const nextPanel = $('#personal-next-video');
   const removeDialog = $('#personal-remove-dialog');
   const collator = new Intl.Collator(undefined, {numeric: true, sensitivity: 'base'});
-  let owner, catalog = null, folder = '', visible = [], limit = 48, transfer, loading, artTimer, transferNoticeTimer;
+  const pageSize = () => matchMedia('(min-width: 1000px)').matches ? 144 : 48;
+  const lockPhotoScroll = lock => document.documentElement.classList.toggle('lc-photo-open', lock);
+  let owner, catalog = null, folder = '', visible = [], limit = pageSize(), transfer, loading, artTimer, transferNoticeTimer;
   let photoIndex = 0, photos = [], selected, pendingNext, countdown, failedArt = new Set();
   let gallery, galleryLoading;
   let requestGeneration = 0;
@@ -88,7 +90,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
       mediaType=['photo','video'].includes(pref.type)?pref.type:'all';
     }catch(_){browseMode='browse';mediaType='all';}}
     folder = '';
-    limit = 48;
+    limit = pageSize();
     failedArt.clear();
     $('#personal-search').value = '';
     cards.replaceChildren();
@@ -97,6 +99,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
     $('#personal-crumbs').replaceChildren();
     for (const id of ['#personal-tools', '#personal-filters', '#personal-options']) $(id).hidden = !owner;
     $('#personal-next-page').hidden = true;
+    $('#personal-shown-count').hidden = true;
     if (!owner) notice('Choose a profile to open Personal Media.');
   }
 
@@ -159,7 +162,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
 
   function switchFolder(path) {
     folder = path;
-    limit = 48;
+    limit = pageSize();
     $('#personal-search').value = '';
     cancelNext();
     render();
@@ -252,6 +255,9 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
       updateCard(item, card);
     }
     cards.append(fragment);
+    const count = $('#personal-shown-count');
+    count.hidden = limit >= visible.length;
+    count.textContent = Math.min(limit, visible.length) + ' of ' + visible.length + ' items';
     $('#personal-next-page').hidden = limit >= visible.length;
   }
 
@@ -313,7 +319,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
         showAnimationDuration:150, hideAnimationDuration:120, zoom:false, imageClickAction:false,
         bgClickAction:false, tapAction:false, returnFocus:false, bgOpacity:1
       });
-      let zoom=1, panX=0, panY=0, zoomOut, zoomIn, resetZoomButton, fullButton, drag;
+      let zoom=1, panX=0, panY=0, zoomOut, zoomIn, resetZoomButton, fullButton, drag, closeQueued=false;
       const fullscreen=()=>document.fullscreenElement===current.element;
       function toggleFullscreen(){
         const operation=fullscreen()?document.exitFullscreen():current.element?.requestFullscreen?.();
@@ -332,7 +338,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
           fullButton.setAttribute('aria-label',label);
           fullButton.setAttribute('aria-pressed',String(fullscreen()));
         }
-        resetZoom();
+        applyZoom();
       }
       function applyZoom(){
         const frame=current.currSlide?.content.element?.querySelector('.lc-photo-frame');
@@ -370,7 +376,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
           panX=panX*ratio+(event.clientX-rect.left-rect.width/2)*(1-ratio);
           panY=panY*ratio+(event.clientY-rect.top-rect.height/2)*(1-ratio);
         }
-        zoom=next;applyZoom();
+        zoom=next<1.01?1:next;applyZoom();
       }
       function resetZoom(){zoom=1;panX=0;panY=0;applyZoom();}
       function wheel(event){
@@ -383,13 +389,18 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
         if(event.type==='pointerdown' && zoom>1 && event.button===0 && event.target.closest('.lc-photo-frame')){
           drag={id:event.pointerId,x:event.clientX,y:event.clientY};
           current.element.setPointerCapture(event.pointerId);
+          current.element.classList.add('lc-panning');
         }
         if(!drag||event.pointerId!==drag.id)return;
+        event.preventDefault();
         event.stopImmediatePropagation();
         if(event.type==='pointermove'){
           panX+=event.clientX-drag.x;panY+=event.clientY-drag.y;
           drag.x=event.clientX;drag.y=event.clientY;applyZoom();
-        }else if(event.type!=='pointerdown')drag=null;
+        }else if(event.type!=='pointerdown'){
+          drag=null;
+          current.element.classList.remove('lc-panning');
+        }
       }
       current.on('contentInit',event=>{
         const frame=element('div','lc-photo-frame');
@@ -469,6 +480,27 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
           if(!event.repeat)toggleFullscreen();
           return;
         }
+        if(event.key==='Escape'&&!current.opener.isOpen){
+          event.preventDefault();event.stopImmediatePropagation();closeQueued=true;
+          return;
+        }
+        if(event.key==='+' || event.key==='=' || event.key==='-' || event.key==='0'){
+          event.preventDefault();
+          if(event.key==='0')resetZoom();
+          else changeZoom(event.key==='-'?1/1.25:1.25);
+          return;
+        }
+        if(event.target instanceof HTMLInputElement)return;
+        if(zoom>1 && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key)){
+          event.preventDefault();event.stopImmediatePropagation();
+          const step=event.repeat?44:28;
+          if(event.key==='ArrowUp')panY+=step;
+          if(event.key==='ArrowDown')panY-=step;
+          if(event.key==='ArrowLeft')panX+=step;
+          if(event.key==='ArrowRight')panX-=step;
+          applyZoom();
+          return;
+        }
         if(['ArrowUp','ArrowDown'].includes(event.key)){
           event.preventDefault();
           changeZoom(event.key==='ArrowUp'?1.18:1/1.18);
@@ -489,32 +521,48 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
         heldKey='';repeats=0;loadOriginal();
       };
       current.on('change',()=>{resetZoom();loadOriginal(repeats ? 165 : 0);});
-      current.on('afterInit',()=>loadOriginal());
-      current.on('bindEvents',()=>{
+      current.on('afterInit',()=>{
+        loadOriginal();
         window.addEventListener('keydown',navigate,true);
+        current.element.querySelector('.pswp__button--close')?.addEventListener('click',event=>{
+          if(current.opener.isOpen)return;
+          event.stopImmediatePropagation();
+          closeQueued=true;
+        },true);
+      });
+      current.on('openingAnimationEnd',()=>{if(closeQueued)queueMicrotask(()=>current.close());});
+      current.on('bindEvents',()=>{
         window.addEventListener('keyup',stopRepeat);
         window.addEventListener('blur',stopRepeat);
+        window.addEventListener('resize',applyZoom);
         document.addEventListener('fullscreenchange',syncFullscreen);
         current.element.addEventListener('wheel',wheel,{capture:true,passive:false});
         current.element.addEventListener('pointermove',revealToolbar);
         current.element.addEventListener('pointerleave',()=>current.element?.classList.remove('lc-toolbar-visible'));
-        for(const type of ['pointerdown','pointermove','pointerup','pointercancel'])current.element.addEventListener(type,dragPhoto,true);
+        for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])current.element.addEventListener(type,dragPhoto,true);
       });
       current.on('destroy',()=>{
         clearTimeout(qualityTimer);
         window.removeEventListener('keydown',navigate,true);
         window.removeEventListener('keyup',stopRepeat);
         window.removeEventListener('blur',stopRepeat);
+        window.removeEventListener('resize',applyZoom);
         document.removeEventListener('fullscreenchange',syncFullscreen);
         if(fullscreen())document.exitFullscreen().catch(()=>{});
         gallery=null;
+        lockPhotoScroll(false);
         clearTimeout(artTimer);
         if(view() && (catalog?.processing || catalog?.indexing))refreshArt(0);
         if(focus?.isConnected)focus.focus({preventScroll:true});
       });
+      lockPhotoScroll(true);
       current.init();
     }catch(_){
-      if(generation===requestGeneration&&view()){showPhoto();if(!photo.open)photo.showModal();}
+      gallery?.destroy();
+      gallery=null;
+      const fallback=generation===requestGeneration&&view();
+      lockPhotoScroll(fallback);
+      if(fallback){showPhoto();if(!photo.open)photo.showModal();}
     }finally{galleryLoading=false;}
   }
 
@@ -713,19 +761,19 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
   $('#personal-refresh').onclick = () => load();
   $('#personal-search').oninput = () => {
     clearTimeout(searchTimer);
-    searchTimer=setTimeout(()=>{limit=48;render();},100);
+    searchTimer=setTimeout(()=>{limit=pageSize();render();},100);
   };
-  $('#personal-order').onchange = () => { limit = 48; render(); };
+  $('#personal-order').onchange = () => { limit = pageSize(); render(); };
   function saveBrowse(){
     try{localStorage.setItem('lc-personal-view-'+owner,JSON.stringify({mode:browseMode,type:mediaType}));}catch(_){}
-    limit=48;closeContext();render();
+    limit=pageSize();closeContext();render();
   }
   $('#personal-mode-browse').onclick=()=>{browseMode='browse';saveBrowse();};
   $('#personal-mode-all').onclick=()=>{browseMode='all';saveBrowse();};
   $('#personal-type').onchange=event=>{mediaType=event.target.value;saveBrowse();};
   $('#personal-next-page').onclick = () => {
     const start = limit;
-    limit += 48;
+    limit += pageSize();
     appendCards(start);
     $('#personal-cards').children[start]?.firstElementChild.focus();
   };
@@ -761,7 +809,7 @@ window.LocalCinemaPersonal = function ({view, player, playVideo, onProfileLost})
   $('#personal-photo-previous').onclick = () => showPhoto(-1);
   $('#personal-photo-next').onclick = () => showPhoto(1);
   $('#personal-photo').onerror = () => { if (photo.open) $('#personal-photo-error').hidden = false; };
-  photo.addEventListener('close', () => $('#personal-photo').removeAttribute('src'));
+  photo.addEventListener('close', () => {lockPhotoScroll(false);$('#personal-photo').removeAttribute('src');});
   photo.addEventListener('keydown', event => {
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       event.preventDefault();

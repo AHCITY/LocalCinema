@@ -275,29 +275,81 @@ def receive(data, owner, stream, length, filename, declared_type, folder='', ind
 
 def master_settings(data, owner):
     """Read server-only folder config. Never send its path to a remote client."""
-    value = read_object(owner_directory(data, owner) / 'master.json')
+    folders = master_folders(data, owner)
+    return folders[0] if folders else None
+
+
+def master_file(data, owner):
+    return Path(data) / 'personal-media' / 'shared-folders.json' if owner == 'all' else owner_directory(data, owner) / 'master.json'
+
+
+def master_folders(data, owner):
+    value = read_object(master_file(data, owner))
+    if isinstance(value.get('folders'), list):
+        return [row for row in value['folders'] if isinstance(row, dict) and
+                all(isinstance(row.get(field), str) for field in ('path', 'name', 'alias')) and row['path']]
     if isinstance(value.get('path'), str) and value['path']:
-        return {'path': value['path'], 'name': Path(value['path']).name}
-    return None
+        return [{'path': value['path'], 'name': Path(value['path']).name, 'alias': ''}]
+    return []
 
 
-def configure_master(data, owner, value):
-    target = owner_directory(data, owner) / 'master.json'
-    if value is None:
+def personal_roots(data, owner):
+    rows = master_folders(data, owner) + master_folders(data, 'all')
+    return list({os.path.normcase(row['path']): row for row in reversed(rows)}.values())[::-1]
+
+
+def configure_master(data, owner, value, operation='replace'):
+    target = master_file(data, owner)
+    if operation == 'remove':
+        folders = [row for row in master_folders(data, owner) if row['path'] != value]
+        create_private_directory(target.parent)
+        write_object(target, {'folders': folders})
+        return folders
+    if value is None and operation == 'replace':
         target.unlink(missing_ok=True)
         return None
+    if operation == 'add':
+        paths = value if isinstance(value, list) else [value]
+        folders = master_folders(data, owner)
+        shared = master_folders(data, 'all') if owner != 'all' else []
+        used = {row['alias'].casefold() for row in folders + shared}
+        known = {os.path.normcase(row['path']) for row in folders}
+        for entry in paths:
+            path = validate_master_folder(data, entry)
+            normalized = os.path.normcase(str(path))
+            if normalized in known:
+                continue
+            alias = path.name
+            if alias.casefold() in used or owner == 'all':
+                alias = f'{alias} ({hashlib.sha256(normalized.encode()).hexdigest()[:7]})'
+            used.add(alias.casefold())
+            known.add(normalized)
+            folders.append({'path': str(path), 'name': path.name, 'alias': alias})
+        if len(folders) > 64:
+            raise ValueError('Choose up to 64 folders for this profile selection.')
+        create_private_directory(target.parent)
+        write_object(target, {'folders': folders})
+        return folders
+    if operation != 'replace':
+        raise ValueError('Choose a valid folder action.')
+    path = validate_master_folder(data, value)
+    create_private_directory(target.parent)
+    write_object(target, {'path': str(path)})
+    return master_settings(data, owner)
+
+
+def validate_master_folder(data, value):
     try:
         path = Path(value).expanduser().resolve(strict=True)
-        if not path.is_dir() or path == path.parent or path.is_relative_to(Path(data).resolve()):
+        storage = Path(data).resolve()
+        if not path.is_dir() or path == path.parent or path.is_relative_to(storage) or storage.is_relative_to(path):
             raise ValueError
         # Check actual access without opening or copying any media.
         with os.scandir(path):
             pass
     except (OSError, TypeError, ValueError):
         raise ValueError('Choose an accessible media folder on this server.') from None
-    create_private_directory(target.parent)
-    write_object(target, {'path': str(path)})
-    return master_settings(data, owner)
+    return path
 
 
 def signature(info):
@@ -479,8 +531,7 @@ class Store:
         row, path, stamp = entry
         try:
             if row['source'] == 'master':
-                master = master_settings(self.data, owner)
-                if not master or path.resolve(strict=True) != path or not path.is_relative_to(master['path']):
+                if path.resolve(strict=True) != path or not any(path.is_relative_to(root['path']) for root in personal_roots(self.data, owner)):
                     return None
             info = ordinary_file(path)
             if info and info.st_size:
@@ -662,13 +713,31 @@ class Store:
 
     def _scan(self, owner, previous, publish=None):
         uploads = self._uploads(owner)
-        selected = master_settings(self.data, owner)
-        if not selected:
+        roots = personal_roots(self.data, owner)
+        if not roots:
             return uploads, {}, {}, None
+        linked, directories, labels = {}, {}, []
+        for selected in roots:
+            def publish_root(entries, scanned, current):
+                publish({**linked, **entries}, {**directories, **scanned}, self._master_summary(labels + [current]))
+            items, folders, label = self._scan_root(owner, previous, selected, publish_root if publish else None)
+            linked.update(items)
+            directories.update(folders)
+            labels.append(label)
+        return uploads, linked, directories, self._master_summary(labels)
+
+    @staticmethod
+    def _master_summary(labels):
+        states = {label['state'] for label in labels}
+        return {'name': labels[0]['name'] if len(labels) == 1 else 'Server folders',
+                'state': next(iter(states)) if len(states) == 1 else 'partial'}
+
+    def _scan_root(self, owner, previous, selected, publish):
         root = Path(selected['path'])
+        alias = selected['alias']
         label = {'name': selected['name'], 'state': 'ready'}
         if not root.is_dir() or root.resolve() != root:
-            return uploads, {}, {}, {**label, 'state': 'offline'}
+            return {}, {}, {**label, 'state': 'offline'}
         linked, directories = {}, {}
         pending = [root]
         published = 0
@@ -676,6 +745,7 @@ class Store:
         while pending and not self.stopping:
             path = pending.pop()
             folder = path.relative_to(root).as_posix() if path != root else ''
+            folder = '/'.join(part for part in (alias, folder) if part)
             try:
                 info = path.lstat()
                 if getattr(info, 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0):
@@ -690,7 +760,7 @@ class Store:
                         names = tuple((child.name, child.is_dir(follow_symlinks=False)) for child in children
                                       if not child.name.startswith('.'))
             except OSError:
-                label['state'] = 'partial' if folder else 'offline'
+                label['state'] = 'partial' if path != root else 'offline'
                 continue
             directories[folder] = (stamp, names)
             for name, is_dir in names:
@@ -714,7 +784,7 @@ class Store:
                     if publish and len(linked)-published>=128:
                         publish(linked, directories, label)
                         published=len(linked)
-        return uploads, linked, directories, label
+        return linked, directories, label
 
     def _read_preview(self, owner, key, stamp):
         base = self._cache(owner) / f'{key}-{stamp}'

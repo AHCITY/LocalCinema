@@ -111,7 +111,8 @@ class QBit:
         for torrent in torrents[:200]:
             key=torrent['hash'];state=torrent.get('state','unknown')
             content=Path(torrent.get('content_path') or torrent['save_path']).resolve()
-            if self.root and not (content.is_relative_to(self.root) or self.root.is_relative_to(content)):continue
+            roots = getattr(self, 'library_roots', ()) or ((self.root,) if self.root else ())
+            if roots and not any(content.is_relative_to(root) or root.is_relative_to(content) for root in roots):continue
             if time.monotonic()>self.catalog_until:self.catalog.clear();self.catalog_until=time.monotonic()+30
             if key not in self.catalog:self.catalog[key]=self.request('torrents/files',{'hash':key})
             rows=self.catalog[key]

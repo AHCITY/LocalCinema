@@ -130,6 +130,8 @@ def normalize_profile_store(data):
     return {"profiles": clean[:MAX_PROFILES]}
 PIN_ITERATIONS = 240_000
 SESSION_TTL = 12 * 60 * 60
+PIN_ATTEMPT_WINDOW = 15 * 60
+PIN_ATTEMPT_LIMIT = 8
 
 
 def load_dotenv():
@@ -236,10 +238,11 @@ def stable_id(relative: str) -> str:
 
 
 class Library:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, extra_roots=()):
         self.root = root.expanduser().resolve()
+        self.roots = tuple(dict.fromkeys([self.root, *extra_roots]))
         self.downloads = Downloads.environment()
-        if self.downloads.provider: self.downloads.provider.root = self.root
+        if self.downloads.provider: self.downloads.provider.library_roots = self.roots
         self.items: dict[str, dict] = {}
         self.lock = threading.RLock()
         self.thumbnail_jobs = {}
@@ -254,7 +257,7 @@ class Library:
 
     def queue_thumbnail(self, item):
         """One bounded worker; never decode during an HTTP image request or scrolling."""
-        if not self.ffmpeg or preview_file(item, self.root) or not item.get('download',{}).get('complete',True):
+        if not self.ffmpeg or preview_file(item, self.item_root(item)) or not item.get('download',{}).get('complete',True):
             return False
         key, signature = item["id"], file_signature(item)
         with self.lock:
@@ -268,9 +271,10 @@ class Library:
             return True
 
     def make_thumbnail(self, item, signature):
-        source = (self.root / item["path"]).resolve()
+        root = self.item_root(item)
+        source = (root / item["path"]).resolve()
         try:
-            source.relative_to(self.root)
+            source.relative_to(root)
             THUMB_DIR.mkdir(parents=True, exist_ok=True)
             target = THUMB_DIR / (item["id"] + ".jpg")
             temporary = target.with_suffix(".pending.jpg")
@@ -321,14 +325,33 @@ class Library:
                 self.live_scan_running = False
 
     def ordered_items(self):
-        return [{**item, "sequence": self.sequence[key]} if key in self.sequence else item
-                for key, item in self.items.items()]
+        items = []
+        for key, item in self.items.items():
+            row = {field: value for field, value in item.items() if field != '_root'}
+            if key in self.sequence:
+                row['sequence'] = self.sequence[key]
+            items.append(row)
+        return items
+
+    def item_root(self, item):
+        return item.get('_root', self.root)
 
     def scan_files(self) -> list[dict]:
         found = {}
-        if not self.root.is_dir():
-            raise FileNotFoundError(f"Media folder does not exist: {self.root}")
-        for base, dirs, files in os.walk(self.root):
+        seen = set()
+        available = False
+        for root in self.roots:
+            if root.is_dir() and root.resolve() == root:
+                available = True
+                self.scan_root(root, found, seen)
+        if not available:
+            raise FileNotFoundError('None of the configured media folders is available.')
+        with self.lock:
+            self.items = found
+            return self.ordered_items()
+
+    def scan_root(self, root, found, seen):
+        for base, dirs, files in os.walk(root):
             dirs[:] = [d for d in dirs if not d.startswith(".") and d not in ('Projects','Games','android-tv','__pycache__')]
             for name in files:
                 path = Path(base, name)
@@ -336,16 +359,21 @@ class Library:
                     continue
                 try:
                     resolved = path.resolve(strict=True)
-                    relative = resolved.relative_to(self.root).as_posix()
+                    relative = resolved.relative_to(root).as_posix()
                     stat = resolved.stat()
                 except (OSError, ValueError):
                     continue
-                key = stable_id(logical_name(relative))
+                if resolved in seen:
+                    continue
+                seen.add(resolved)
+                logical = logical_name(relative)
+                key = stable_id(logical if root == self.root else f'{root}\0{logical}')
                 stem = path.with_suffix("")
                 poster = next((Path(str(stem) + ext) for ext in IMAGE_TYPES if Path(str(stem) + ext).is_file()), None)
                 item = {"id": key, "path": relative, "name": path.stem, "filename": name,
                         "size": stat.st_size, "modified": stat.st_mtime,
-                        "poster": ("/sidecar/" + urllib.parse.quote(relative, safe="/")) if poster else None}
+                        "poster": (f'/api/artwork/{key}' if root != self.root else "/sidecar/" + urllib.parse.quote(relative, safe="/")) if poster else None,
+                        '_root': root}
                 availability=self.downloads.get(resolved)
                 if availability is not None:
                     item['download']=self.downloads.public(resolved)
@@ -353,7 +381,7 @@ class Library:
                 cached = getattr(self, "metadata", {}).get(key, {})
                 if cached.get("signature") == file_signature(item):
                     item["movie"] = cached.get("movie")
-                artwork = artwork_file(self.root, item)
+                artwork = artwork_file(root, item)
                 item["hasArtwork"] = bool(artwork)
                 try:
                     thumbnail_version = artwork.stat().st_mtime_ns if artwork else stat.st_mtime_ns
@@ -361,7 +389,7 @@ class Library:
                     thumbnail_version = stat.st_mtime_ns
                 item["thumbnailVersion"] = thumbnail_version
                 item["thumbnailPending"] = self.queue_thumbnail(item)
-                item["hasPreview"] = bool(preview_file(item, self.root))
+                item["hasPreview"] = bool(preview_file(item, root))
                 backdrop = backdrop_file(item)
                 item["hasBackdrop"] = bool(backdrop)
                 try:
@@ -369,9 +397,6 @@ class Library:
                 except OSError:
                     item["backdropVersion"] = 0
                 found[key] = item
-        with self.lock:
-            self.items = found
-            return self.ordered_items()
 
     def refresh_artwork(self) -> list[dict]:
         """Publish completed thumbnail jobs from the current catalog without walking the media root."""
@@ -382,8 +407,9 @@ class Library:
                 job = self.thumbnail_jobs.get(key)
                 if job is None or not job[1].done():
                     continue
-                preview = preview_file(item, self.root)
-                artwork = artwork_file(self.root, item)
+                root = self.item_root(item)
+                preview = preview_file(item, root)
+                artwork = artwork_file(root, item)
                 updated = {**item, 'thumbnailPending': False,
                            'hasPreview': bool(preview), 'hasArtwork': bool(artwork)}
                 if artwork:
@@ -400,8 +426,11 @@ class Library:
         if not item:
             return None
         try:
-            path = (self.root / Path(item["path"])).resolve(strict=True)
-            path.relative_to(self.root)
+            root = self.item_root(item)
+            path = (root / Path(item["path"])).resolve(strict=True)
+            path.relative_to(root)
+            if root.resolve() != root:
+                return None
             if not path.is_file():
                 return None
             return {**item, "absolute": path}
@@ -474,17 +503,21 @@ def sidecar_artwork(root, source):
 
 
 def personal_library_artwork(library, owner, source):
-    root = library.root
-    if source.is_relative_to(root):
-        key = stable_id(logical_name(source.relative_to(root).as_posix()))
+    for root in library.roots:
+        if not source.is_relative_to(root):
+            continue
+        logical = logical_name(source.relative_to(root).as_posix())
+        key = stable_id(logical if root == library.root else f'{root}\0{logical}')
         item = library.get(key)
         if item and item['absolute'] == source:
             art = artwork_file(root, item) or preview_file(item, root)
             if art:
                 return art
-    master = personal_media.master_settings(DATA_DIR, owner)
-    root = Path(master['path']) if master else None
-    return sidecar_artwork(root, source) if root and source.is_relative_to(root) else None
+    for folder in personal_media.personal_roots(DATA_DIR, owner):
+        root = Path(folder['path'])
+        if source.is_relative_to(root):
+            return sidecar_artwork(root, source)
+    return None
 
 
 def backdrop_file(item: dict) -> Path | None:
@@ -527,6 +560,12 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
     def __init__(self, *args, **kwargs):
         self.transfer_lock = threading.Lock()
         self.transfers = {}
+        self.login_lock = threading.Lock()
+        self.login_attempts = {}
+        self.next_login_cleanup = 0
+        self.session_lock = threading.Lock()
+        self.sessions = {}
+        self.next_session_cleanup = 0
         super().__init__(*args, **kwargs)
 
     def server_bind(self):
@@ -551,6 +590,13 @@ class ThreadingHTTPServer(BaseThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "LocalCinema/1.0"
+    timeout = 30
+
+    def end_headers(self):
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        super().end_headers()
 
     def log_message(self, fmt, *args):
         if len(args) > 1 and str(args[1]).isdigit():
@@ -599,12 +645,7 @@ class Handler(BaseHTTPRequestHandler):
             temp.replace(METADATA_FILE)
 
     def session_profile(self):
-        cookie = http.cookies.SimpleCookie()
-        try:
-            cookie.load(self.headers.get("Cookie", ""))
-            token = cookie.get("localcinema_session").value if cookie.get("localcinema_session") else ""
-        except (http.cookies.CookieError, AttributeError):
-            token = ""
+        token = self.session_token()
         with self.server.session_lock:
             session = self.server.sessions.get(token)
             if not session or session["expires"] < time.time():
@@ -612,11 +653,53 @@ class Handler(BaseHTTPRequestHandler):
                 return None
             return next((p for p in self.profile_data["profiles"] if p["id"] == session["profile_id"]), None)
 
+    def session_token(self):
+        cookie = http.cookies.SimpleCookie()
+        try:
+            cookie.load(self.headers.get('Cookie', ''))
+        except http.cookies.CookieError:
+            return ''
+        session = cookie.get('localcinema_session')
+        return session.value if session else ''
+
     def set_session(self, profile_id):
         token = secrets.token_urlsafe(32)
+        now = time.time()
         with self.server.session_lock:
-            self.server.sessions[token] = {"profile_id": profile_id, "expires": time.time() + SESSION_TTL}
+            if now >= self.server.next_session_cleanup:
+                self.server.sessions = {key: session for key, session in self.server.sessions.items()
+                                        if session['expires'] > now}
+                self.server.next_session_cleanup = now + 60
+            self.server.sessions[token] = {'profile_id': profile_id, 'expires': now + SESSION_TTL}
         self.send_header("Set-Cookie", f"localcinema_session={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={SESSION_TTL}")
+
+    def verify_pin(self, profile_id, pin):
+        peer = self.client_address[0]
+        with self.server.login_lock:
+            now = time.monotonic()
+            if now >= self.server.next_login_cleanup:
+                self.server.login_attempts = {address: attempts for address, attempts in self.server.login_attempts.items()
+                                              if attempts and now - attempts[-1] < PIN_ATTEMPT_WINDOW}
+                self.server.next_login_cleanup = now + 60
+            attempts = [stamp for stamp in self.server.login_attempts.get(peer, ()) if now - stamp < PIN_ATTEMPT_WINDOW]
+            if len(attempts) >= PIN_ATTEMPT_LIMIT:
+                return None, 429
+            # Reserve an attempt before hashing so simultaneous requests share the same limit.
+            attempts.append(now)
+            self.server.login_attempts[peer] = attempts
+        profile = next((p for p in self.profile_data['profiles'] if p['id'] == profile_id), None)
+        if profile and re.fullmatch(r'[0-9]{4,12}', pin):
+            digest = hashlib.pbkdf2_hmac('sha256', pin.encode(), bytes.fromhex(profile['pin_salt']), PIN_ITERATIONS).hex()
+            if hmac.compare_digest(digest, profile['pin_hash']):
+                with self.server.login_lock:
+                    # Keep attempts submitted while this PIN was being checked.
+                    remaining = [stamp for stamp in self.server.login_attempts.get(peer, ()) if stamp > now]
+                    if remaining:
+                        self.server.login_attempts[peer] = remaining
+                    else:
+                        self.server.login_attempts.pop(peer, None)
+                return profile, 200
+        return None, 401
 
     def create_profile(self, name, pin):
         name = re.sub(r"[\x00-\x1f\x7f]", "", str(name)).strip()[:24]
@@ -751,20 +834,20 @@ class Handler(BaseHTTPRequestHandler):
             item = self.library.get(key)
             if not item:
                 return self.empty_not_found()
-            artwork = artwork_file(self.library.root, item)
+            artwork = artwork_file(self.library.item_root(item), item)
             if artwork:
                 return self.serve_file(artwork, IMAGE_TYPES.get(artwork.suffix.lower(), "image/jpeg"), cache_ttl=300)
             return self.empty_not_found()
         if path.startswith("/api/artwork/"):
             key = path.rsplit("/", 1)[-1]
             item = self.library.get(key)
-            artwork = artwork_file(self.library.root, item) if item else None
+            artwork = artwork_file(self.library.item_root(item), item) if item else None
             if artwork:
                 return self.serve_file(artwork, IMAGE_TYPES.get(artwork.suffix.lower(), "image/jpeg"), cache_ttl=3600)
             return self.empty_not_found()
         if path.startswith("/api/preview/"):
             item = self.library.get(path.rsplit("/", 1)[-1])
-            preview = preview_file(item, self.library.root) if item else None
+            preview = preview_file(item, self.library.item_root(item)) if item else None
             if preview:
                 return self.serve_file(preview, IMAGE_TYPES.get(preview.suffix.lower(), "image/jpeg"), cache_ttl=3600)
             return self.empty_not_found()
@@ -780,7 +863,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"configured": bool(os.environ.get("TMDB_READ_ACCESS_TOKEN", "").strip() or os.environ.get("TMDB_API_KEY", "").strip())})
         if path.startswith("/sidecar/"):
             relative = path[len("/sidecar/"):]
-            item = next((i for i in self.library.items.values() if i["path"] == relative), None)
+            item = next((i for i in self.library.items.values() if i["path"] == relative and
+                         self.library.item_root(i) == self.library.root), None)
             if not item:
                 return self.send_error(404)
             original = self.library.get(item["id"])
@@ -857,31 +941,22 @@ class Handler(BaseHTTPRequestHandler):
                 name, pin = data.get("name", ""), data.get("pin", "")
                 if path == "/api/profile/login":
                     profile_id = str(data.get("id", ""))
-                    now = time.time()
-                    recent_attempts = [t for t in self.server.login_attempts.get(self.client_address[0], []) if now-t < 900]
-                    if len(recent_attempts) >= 8:
-                        self.server.login_attempts[self.client_address[0]] = recent_attempts
+                    profile, status = self.verify_pin(profile_id, str(pin))
+                    if status == 429:
                         return self.send_json({"error": "Too many PIN attempts. Wait 15 minutes and try again."}, 429)
-                    profile = next((p for p in self.profile_data["profiles"] if p["id"] == profile_id), None)
-                    valid = False
-                    if profile and re.fullmatch(r"[0-9]{4,12}", str(pin)):
-                        digest = hashlib.pbkdf2_hmac("sha256", str(pin).encode(), bytes.fromhex(profile["pin_salt"]), PIN_ITERATIONS).hex()
-                        valid = hmac.compare_digest(digest, profile["pin_hash"])
-                    if not valid:
-                        recent_attempts.append(now)
-                        self.server.login_attempts[self.client_address[0]] = recent_attempts
+                    if not profile:
                         return self.send_json({"error": "That PIN did not match."}, 401)
                     requested_avatar = data.get("avatar")
                     if isinstance(requested_avatar, str) and requested_avatar in PROFILE_AVATARS:
                         with self.server.profile_lock:
                             profile["avatar"] = requested_avatar
                         self.save_profiles()
-                    self.server.login_attempts.pop(self.client_address[0], None)
                 elif path == "/api/profile/setup":
-                    if self.profile_data["profiles"]:
-                        return self.send_json({"error": "Profiles have already been set up."}, 409)
-                    profile = self.create_profile(name, pin)
-                    self.save_profiles()
+                    with self.server.profile_lock:
+                        if self.profile_data["profiles"]:
+                            return self.send_json({"error": "Profiles have already been set up."}, 409)
+                        profile = self.create_profile(name, pin)
+                        self.save_profiles()
                 else:
                     if not self.session_profile():
                         return self.send_json({"error": "Sign in before adding a profile."}, 401)
@@ -897,11 +972,8 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, UnicodeError, json.JSONDecodeError) as exc:
                 return self.send_json({"error": str(exc) if str(exc) else "Invalid profile details."}, 400)
         if path == "/api/profile/logout":
-            cookie = http.cookies.SimpleCookie()
-            cookie.load(self.headers.get("Cookie", ""))
-            token = cookie.get("localcinema_session").value if cookie.get("localcinema_session") else ""
             with self.server.session_lock:
-                self.server.sessions.pop(token, None)
+                self.server.sessions.pop(self.session_token(), None)
             self.send_response(200)
             self.send_header("Set-Cookie", "localcinema_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
             self.send_header("Content-Length", "2")
@@ -1207,7 +1279,6 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header("Accept-Ranges", "bytes")
                 if status == 206:
                     self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-                self.send_header("X-Content-Type-Options", "nosniff")
                 if download_name is not None:
                     name = urllib.parse.quote(download_name, safe='')
                     self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + name)
@@ -1367,16 +1438,20 @@ def admin_command(server, action, value):
     if action.startswith("personal-"):
         owner = fields.get("profile")
         with server.profile_lock:
-            valid = any(row["id"] == owner for row in server.profile_data["profiles"])
+            owners = [row['id'] for row in server.profile_data['profiles']]
+        shared_folders = owner == 'all' and action in ('personal-info', 'personal-folder')
+        valid = shared_folders or owner in owners
         if not valid:
             raise ValueError("Choose an existing profile first.")
         store = server.get_personal_store()
         if action == "personal-info":
-            return {"catalog": store.view(owner), "folder": personal_media.master_settings(DATA_DIR, owner),
-                    "usage": store.usage(owner)}
+            return {'folders': personal_media.master_folders(DATA_DIR, owner),
+                    'catalog': {} if shared_folders else store.view(owner),
+                    'usage': None if shared_folders else store.usage(owner)}
         if action == "personal-folder":
-            personal_media.configure_master(DATA_DIR, owner, fields.get("path"))
-            store.invalidate(owner)
+            personal_media.configure_master(DATA_DIR, owner, fields.get('path'), fields.get('operation', 'replace'))
+            for profile in owners if shared_folders else [owner]:
+                store.invalidate(profile)
             server.report("Info", "A personal collection folder was updated.")
             return None
         if action == "personal-order":
@@ -1398,7 +1473,7 @@ def admin_command(server, action, value):
                                                row["title"].casefold(), row["id"]))
     if action == "main-thumbnail":
         item = library.get(fields.get("id"))
-        return admin_thumbnail(artwork_file(library.root, item) if item else None)
+        return admin_thumbnail(artwork_file(library.item_root(item), item) if item else None)
     if action == "main-order":
         ids = fields.get("ids")
         if not isinstance(ids, list) or len(ids) > 100000 or any(not isinstance(key, str) for key in ids):
@@ -1426,6 +1501,7 @@ def admin_thumbnail(path):
 def main(stop_event=None, on_ready=None, on_start=None):
     parser = argparse.ArgumentParser(description="Local network media library")
     parser.add_argument("--media", default=os.environ.get("MEDIA_DIR", str(HOME_DIR)), help="Media directory (default: application folder)")
+    parser.add_argument('--media-folder', action='append', default=[], help='Additional movie and TV folder (repeatable)')
     parser.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"), help="Bind address")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     parser.add_argument("--verbose", action="store_true", help="Log all HTTP requests for troubleshooting")
@@ -1433,7 +1509,7 @@ def main(stop_event=None, on_ready=None, on_start=None):
     args = parser.parse_args()
     root = Path(args.media).expanduser().resolve()
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    library = Library(root)
+    library = Library(root, [Path(value).expanduser().resolve() for value in args.media_folder])
     library.report = diagnostic_report()
     try:
         order = json.loads((DATA_DIR / "library-order.json").read_text(encoding="utf-8"))
@@ -1441,7 +1517,7 @@ def main(stop_event=None, on_ready=None, on_start=None):
             library.sequence = {key: index for index, key in enumerate(order) if isinstance(key, str)}
     except (OSError, ValueError):
         pass
-    if not root.is_dir():
+    if not any(folder.is_dir() for folder in library.roots):
         raise FileNotFoundError(f'Media folder does not exist: {root}')
     try:
         profile_data = normalize_profile_store(json.loads(PROFILES_FILE.read_text(encoding="utf-8"))) if PROFILES_FILE.is_file() else {"profiles": []}
@@ -1473,9 +1549,6 @@ def main(stop_event=None, on_ready=None, on_start=None):
     library.metadata = metadata
     server.profile_data = profile_data
     server.profile_lock = threading.RLock()
-    server.session_lock = threading.RLock()
-    server.sessions = {}
-    server.login_attempts = {}
     server.library.metadata = server.metadata
     identity_file = DATA_DIR / "server-id"
     server_id = identity_file.read_text(encoding="ascii").strip() if identity_file.is_file() else ""
@@ -1486,7 +1559,7 @@ def main(stop_event=None, on_ready=None, on_start=None):
     server.display_name = os.environ.get("LOCALCINEMA_SERVER_NAME", "LocalCinema")
     server.device_type = "computer" if on_start else "server"
     discovery = None
-    if not args.no_discovery:
+    if not args.no_discovery and args.host not in ('127.0.0.1', 'localhost'):
         try:
             discovery = DiscoveryResponder(args.host, server.server_port, server_id,
                                            identity=lambda: (server.display_name, server.device_type))

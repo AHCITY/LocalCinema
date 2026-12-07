@@ -4,7 +4,7 @@
 #ifndef Prerequisites
   #define Prerequisites "..\build\prerequisites"
 #endif
-#define AppVersion "1.5.4"
+#define AppVersion "1.5.5"
 #ifndef ProductId
   #define ProductId "LocalCinema.Complete"
 #endif

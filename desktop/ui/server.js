@@ -1,5 +1,5 @@
 "use strict";
-const $=s=>document.querySelector(s);let state,dirty=false,updating=false,busy=false,keyBusy=false,toastTimer;
+const $=s=>document.querySelector(s);let state,dirty=false,refreshing=null,busy=false,keyBusy=false,toastTimer;
 function toast(text){$('#toast').textContent=text;$('#toast').classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.add('hidden'),6000);}
 async function request(action,value){const r=await window.pywebview.api.request(action,value);if(!r.ok)throw Error(r.error||'Could not finish this action.');return r;}
 async function action(name,value){try{return await request(name,value);}catch(e){toast(e.message);return null;}}
@@ -20,8 +20,37 @@ function page(){
 function render(s,initial=false){state=s;$('#prepare-compatible').disabled=s.preparing||dirty;$('#compatibility-status').textContent=s.compatibility||'';$('#background-note').textContent=s.background?'Closing this window keeps the server in the system tray. Use Exit to stop it.':'Keep this window minimized to continue sharing. Closing will ask to stop the server.';document.querySelectorAll('.version').forEach(x=>x.textContent='v'+s.version);$('#boot').classList.add('hidden');const starting=s.owned&&!s.online&&!s.error;
 const status=s.error?'Needs attention':starting?'Starting…':s.online?(s.owned?'Running':'Running separately'):'Stopped';if($('#status-text').textContent!==status)$('#status-text').textContent=status;$('#status-dot').style.background=s.error?'#ed6277':s.online?'#65c696':starting?'#ebba68':'#8b8d99';$('#status-title').textContent=s.online?'Your library is available':starting?'Getting your library ready…':'Server is stopped';$('#status-detail').textContent=s.online?'Ready to watch on your connected devices.':starting?'Large libraries may take a moment to scan.':'Choose a library folder, then start sharing.';$('#toggle-server').textContent=busy?'Please wait…':s.owned?'Stop server':'Start server';$('#toggle-server').disabled=busy||(s.online&&!s.owned);$('#toggle-server').classList.toggle('secondary',s.owned);$('#watch').disabled=!s.online;$('#metadata-tag').textContent=s.metadata?'KEY SAVED':'NOT CONFIGURED';$('#thumbnail-tag').textContent=s.thumbnails?'Thumbnail generator is available.':'FFmpeg is optional; install it to generate video thumbnails.';$('#server-error').textContent=s.error;$('#server-error').classList.toggle('hidden',!s.error);$('#library-summary').textContent=s.config.media;$('#connection-summary').textContent=s.urls[0]||s.localUrl;
 for(const id of ['media','data','tools','port','autostart']){$('#'+id).disabled=s.owned||busy;if(initial||!dirty){if(id==='autostart')$('#'+id).checked=s.config[id];else $('#'+id).value=s.config[id];}}document.querySelectorAll('[data-browse],#use-default').forEach(b=>b.disabled=s.owned||busy);$('#save').hidden=true;$('#advanced-effects').checked=s.config.advancedEffects;document.body.classList.toggle('effects-off',!s.config.advancedEffects);if(s.owned)$('#save-note').textContent='Stop sharing to change folders or the port.';
-const urls=JSON.stringify([s.localUrl,...s.urls]);if($('#addresses').dataset.urls!==urls){$('#addresses').dataset.urls=urls;$('#addresses').replaceChildren();for(const [url,label] of [[s.localUrl,'This computer'],...s.urls.map(x=>[x,'Home network'])]){const row=document.createElement('div');row.className='address';const text=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong'),copy=document.createElement('button');small.textContent=label;strong.textContent=url;text.append(small,strong);copy.type='button';copy.className='quiet';copy.textContent='Copy';copy.setAttribute('aria-label','Copy '+label.toLowerCase()+' address');copy.onclick=async()=>{try{await navigator.clipboard.writeText(url);toast('Address copied.');}catch(_){toast(url);}};row.append(text,copy);$('#addresses').append(row);}}}
-async function refresh(initial=false){if(updating)return;updating=true;try{render(await request('state'),initial);}catch(e){toast(e.message);}finally{updating=false;}}
+const urls=JSON.stringify([s.localUrl,...s.urls]);if($('#addresses').dataset.urls!==urls){$('#addresses').dataset.urls=urls;$('#addresses').replaceChildren();for(const [url,label] of [[s.localUrl,'This computer'],...s.urls.map(x=>[x,'Home network'])]){const row=document.createElement('div');row.className='address';const text=document.createElement('div'),small=document.createElement('small'),strong=document.createElement('strong'),copy=document.createElement('button');small.textContent=label;strong.textContent=url;text.append(small,strong);copy.type='button';copy.className='quiet';copy.textContent='Copy';copy.setAttribute('aria-label','Copy '+label.toLowerCase()+' address '+url);copy.onclick=async()=>toast(await clipboard(url)?'Address copied.':url);row.append(text,copy);$('#addresses').append(row);}}}
+function refresh(initial=false){
+  const pending=Promise.resolve(refreshing)
+    .then(async()=>{render(await request('state'),initial);renderMainFolders();})
+    .catch(error=>toast(error.message))
+    .finally(()=>{if(refreshing===pending)refreshing=null;});
+  refreshing=pending;
+  return pending;
+}
+function folderRows(list, paths, disabled, remove){
+  const key=JSON.stringify([paths,disabled]);
+  if(list.dataset.rendered===key)return;
+  list.dataset.rendered=key;
+  list.replaceChildren(...paths.map(path=>{
+    const row=document.createElement('li'), label=document.createElement('span'), button=document.createElement('button');
+    label.textContent=path;
+    button.type='button';button.className='quiet';button.textContent='Remove';button.disabled=disabled;
+    button.setAttribute('aria-label','Remove folder '+path);
+    button.onclick=async()=>{button.disabled=true;if(!await remove(path)&&button.isConnected)button.disabled=false;};
+    row.append(label,button);return row;
+  }));
+}
+function renderMainFolders(){
+  const add=$('#add-main-folders');
+  add.disabled=state.owned||busy||dirty;
+  folderRows($('#main-folder-list'),state.config.mediaFolders||[],add.disabled,async path=>{
+    if(!await action('main-folder-remove',path))return false;
+    await refresh();add.focus();return true;
+  });
+}
+$('#add-main-folders').onclick=async()=>{await action('main-folders-pick');await refresh();};
 let saveTimer, revision=0, writing=false;
 const settingFields=['media','data','tools','port','autostart'];
 function queueSave(immediate=false){
@@ -30,20 +59,21 @@ function queueSave(immediate=false){
   saveTimer=setTimeout(saveSettings,immediate?0:650);
 }
 async function saveSettings(){
-  if(writing||!dirty||state.owned)return;
+  if(!state||writing||!dirty||state.owned)return false;
   if(settingFields.some(id=>!$('#'+id).checkValidity())){
     $('#save-note').textContent='Enter a valid port and folder paths.';
-    return;
+    return false;
   }
   writing=true;
   const attempt=revision;
   const values=Object.fromEntries(settingFields.map(id=>[id,id==='autostart'?$('#'+id).checked:$('#'+id).value]));
   const result=await action('save',values);
   writing=false;
-  if(attempt!==revision){saveSettings();return;}
+  if(attempt!==revision)return saveSettings();
   dirty=false;
   $('#save-note').textContent=result?'Settings saved':'Could not save. Restored the last saved settings.';
   await refresh();
+  return Boolean(result);
 }
 $('#settings-form').addEventListener('input',event=>{if(settingFields.includes(event.target.id))queueSave(event.target.type==='checkbox');});
 $('#settings-form').onsubmit=event=>{event.preventDefault();saveSettings();};
@@ -62,7 +92,22 @@ document.querySelectorAll('[data-browse]').forEach(button=>button.onclick=async(
 });
 $('#prepare-compatible').onclick=async()=>{if(dirty||writing){toast('Wait for settings to finish saving.');return;}$('#prepare-compatible').disabled=true;await action('prepare');await refresh();};
 $('#use-default').onclick=async()=>{const result=await action('default');if(result?.path){$('#media').value=result.path;queueSave(true);}};
-$('#toggle-server').onclick=async()=>{if(busy)return;if(dirty&&!state.owned){toast('Wait for settings to finish saving.');return;}busy=true;render(state);await action(state.owned?'stop':'start');busy=false;await refresh();setTimeout(()=>refresh(),1500);};$('#watch').onclick=()=>action('watch');$('#logs').onclick=()=>action('logs');$('#ffmpeg').onclick=()=>action('ffmpeg');$('#exit').onclick=()=>action('exit');
+$('#toggle-server').onclick=async()=>{
+  if(!state||busy)return;
+  busy=true;
+  try{
+    if(dirty&&!state.owned){
+      if(!await saveSettings()||dirty){
+        if(dirty)toast(writing?'Settings are still saving.':'Check the settings before starting the server.');
+        return;
+      }
+    }
+    render(state);
+    await action(state.owned?'stop':'start');
+    setTimeout(()=>refresh(),1500);
+  }finally{busy=false;await refresh();}
+};
+$('#watch').onclick=()=>action('watch');$('#ffmpeg').onclick=()=>action('ffmpeg');$('#exit').onclick=()=>action('exit');
 async function metadata(test){if(keyBusy)return;keyBusy=true;$('#save-key').disabled=$('#test-key').disabled=true;const feedback=$('#metadata-feedback');feedback.classList.remove('hidden','error');feedback.textContent=test?'Checking TMDB…':'Saving…';try{await request(test?'validate':'key',$('#tmdb-key').value);feedback.textContent=test?'Connected to TMDB successfully.':'Key saved. New metadata requests will use it automatically.';if(!test){$('#tmdb-key').value='';await refresh();}}catch(e){feedback.classList.add('error');feedback.textContent=e.message;}finally{keyBusy=false;$('#save-key').disabled=$('#test-key').disabled=false;}}
 $('#metadata-form').onsubmit=e=>{e.preventDefault();metadata(false);};$('#test-key').onclick=()=>metadata(true);$('#show-key').onclick=()=>{const show=$('#tmdb-key').type==='password';$('#tmdb-key').type=show?'text':'password';$('#show-key').textContent=show?'Hide':'Show';$('#show-key').setAttribute('aria-pressed',String(show));};
 addEventListener('hashchange',()=>{page();$('#page-title').focus({preventScroll:true});refreshCurrentPage(true);});
@@ -78,7 +123,7 @@ window.addEventListener('pywebviewready',async()=>{
   refreshUpdate().catch(()=>{});
   setInterval(()=>{if(!document.hidden)refreshUpdate().catch(()=>{});},30000);
   setInterval(async()=>{
-    if(document.hidden||busy)return;
+    if(document.hidden||busy||refreshing)return;
     await refresh();
     refreshCurrentPage(false);
   },5000);
@@ -87,10 +132,13 @@ window.addEventListener('pywebviewready',async()=>{
 async function clipboard(value){
   try{await navigator.clipboard.writeText(value);return true;}
   catch(_){
+    const previous=document.activeElement;
     const input=document.createElement('textarea');
     input.value=value;input.style.position='fixed';input.style.opacity='0';
     document.body.append(input);input.select();
-    const copied=document.execCommand('copy');input.remove();return copied;
+    try{return document.execCommand('copy');}
+    catch(_){return false;}
+    finally{input.remove();previous?.focus({preventScroll:true});}
   }
 }
 
@@ -175,10 +223,12 @@ function fileSize(bytes){
   return value+' B';
 }
 let changingPage=false;
-let loadedProfiles=false;
+let revisitPage=false;
+let masterNeedsRefresh=false;
 let profileKey='';
 async function refreshCurrentPage(first){
-  if(!state||changingPage)return;
+  if(!state)return;
+  if(changingPage){revisitPage ||= first;return;}
   changingPage=true;
   try{
     const page=location.hash;
@@ -191,10 +241,12 @@ async function refreshCurrentPage(first){
     }else if(page==='#resources'){
       const enabled=state.owned&&state.online;
       for(const id of ['rescan-main','main-order'])$('#'+id).disabled=!enabled;
-      for(const id of ['choose-master','remove-master','personal-order','clear-personal-cache'])$('#'+id).disabled=!enabled||!$('#folder-profile').value;
       if(!enabled){
-        loadedProfiles=false;
+        profileKey='';
+        $('#folder-profile').replaceChildren();
+        $('#folder-profile').disabled=true;
         $('#index-state').textContent='Start the server to manage its library.';
+        await showMaster();
         return;
       }
       const {result}=await request('status');
@@ -202,14 +254,16 @@ async function refreshCurrentPage(first){
         (result.pending?' · '+result.pending+' thumbnails queued':'')+
         ' · '+result.streamingDevices+' devices receiving media now'+
         (result.activeImports?' · '+result.activeImports+' imports in progress':'');
-      if(first||!loadedProfiles){
-        const profiles=(await request('profiles')).result;
-        const select=$('#folder-profile'), active=select.value;
-        select.replaceChildren(...profiles.map(profile=>new Option(profile.name,profile.id)));
-        if(profiles.some(profile=>profile.id===active))select.value=active;
-        loadedProfiles=true;
-        await showMaster();
+      const profiles=(await request('profiles')).result;
+      const key=JSON.stringify(profiles.map(({id,name})=>[id,name]));
+      const select=$('#folder-profile'),active=select.value;
+      if(key!==profileKey){
+        select.replaceChildren(...profiles.map(profile=>new Option(profile.name,profile.id)),new Option('All profiles','all'));
+        if(active==='all'||profiles.some(profile=>profile.id===active))select.value=active;
+        profileKey=key;
       }
+      select.disabled=false;
+      if(first||active!==select.value||!select.value||masterNeedsRefresh)await showMaster();
     }else if(page==='#preferences'){
       if(first){
         $('#rename-server').value=state.config.serverName;
@@ -220,29 +274,51 @@ async function refreshCurrentPage(first){
     }
   }catch(error){
     if(first)toast(error.message);
-  }finally{changingPage=false;}
+  }finally{
+    changingPage=false;
+    if(revisitPage){revisitPage=false;refreshCurrentPage(true);}
+  }
 }
 
+let masterRequest=0, displayedProfile='';
 async function showMaster(){
+  const generation=++masterRequest;
   const profile=$('#folder-profile').value;
   const noProfile=!profile || !state.owned || !state.online;
-  for(const id of ['choose-master','remove-master','personal-order','clear-personal-cache'])$('#'+id).disabled=noProfile;
+  const profileActions=['choose-master','personal-order','clear-personal-cache'];
   if(noProfile){
-    $('#master-folder').textContent='Create a viewing profile before choosing a folder.';
+    displayedProfile='';
+    masterNeedsRefresh=false;
+    for(const id of profileActions)$('#'+id).disabled=true;
+    $('#master-folder').textContent=state.owned&&state.online?'Create a viewing profile before choosing a folder.':'';
     $('#personal-usage').textContent='';
+    folderRows($('#personal-folder-list'),[],true);
     return;
   }
+  if(displayedProfile!==profile){
+    for(const id of profileActions)$('#'+id).disabled=true;
+    $('#master-folder').textContent='Loading folder details…';
+    $('#personal-usage').textContent='';
+    folderRows($('#personal-folder-list'),[],true);
+  }
   const result=await action('personal-info',{profile});
-  if(!result || profile!==$('#folder-profile').value)return;
-  const {folder,usage,catalog}=result.result;
-  $('#remove-master').disabled=!folder;
+  if(generation!==masterRequest||profile!==$('#folder-profile').value)return;
+  if(!result){masterNeedsRefresh=true;return;}
+  const {folders,usage,catalog}=result.result;
+  displayedProfile=profile;
+  for(const id of profileActions)$('#'+id).disabled=false;
+  $('#personal-order').disabled=$('#clear-personal-cache').disabled=profile==='all';
   const masterState=catalog.master&&catalog.master.state;
-  $('#master-folder').textContent=folder?folder.path+(masterState==='offline'?' · Unavailable':(catalog.indexing?' · Indexing…':'')):'No server folder selected.';
-  $('#personal-usage').textContent=fileSize(usage.uploads)+' imported · '+fileSize(usage.thumbnails+(usage.displayCache||0))+' preview cache';
+  masterNeedsRefresh=Boolean(catalog.indexing || masterState==='offline' || masterState==='partial');
+  $('#master-folder').textContent=catalog.indexing?'Indexing folders…':masterState==='offline'?'Linked folders are unavailable.':masterState==='partial'?'Some linked folders are unavailable.':folders.length?'':'No server folder selected for this scope.';
+  folderRows($('#personal-folder-list'),folders.map(folder=>folder.path),false,async path=>{
+    if(!await action('personal-folder-remove',{profile,path}))return false;
+    toast('Folder removed from Personal Media.');await showMaster();$('#choose-master').focus();return true;
+  });
+  $('#personal-usage').textContent=usage?fileSize(usage.uploads)+' imported · '+fileSize(usage.thumbnails+(usage.displayCache||0))+' preview cache':'';
 }
 $('#folder-profile').onchange=()=>showMaster();
-$('#choose-master').onclick=async()=>{const result=await action('personal-folder-pick',$('#folder-profile').value);if(result&&result.saved){toast('Folder selected. Indexing runs in the background.');showMaster();}};
-$('#remove-master').onclick=async()=>{if(await action('personal-folder-remove',$('#folder-profile').value)){toast('Folder disconnected. Original files are kept.');showMaster();}};
+$('#choose-master').onclick=async()=>{const result=await action('personal-folder-pick',$('#folder-profile').value);if(result?.saved)toast('Folders added. Indexing runs in the background.');await showMaster();};
 $('#clear-personal-cache').onclick=async()=>{if(await action('personal-cache',{profile:$('#folder-profile').value})){toast('Thumbnail cache cleared.');showMaster();}};
 $('#rescan-main').onclick=async()=>{if(await action('rescan'))refreshCurrentPage(true);};
 

@@ -2,6 +2,7 @@ package tv.localcinema.tests;
 
 import android.app.Activity;
 import android.app.Application;
+import android.app.Dialog;
 import android.app.Instrumentation;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -11,8 +12,10 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.KeyEvent;
 import android.widget.TextView;
 import android.widget.GridView;
+import android.widget.ImageView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
@@ -70,6 +73,7 @@ public final class PersonalTests extends Instrumentation {
         if (item.optString("name").equals(image.getName()) && item.optLong("size") == image.length()) uploaded = item.getString("id");
       }
       if (uploaded.isEmpty()) throw new AssertionError("Original was not saved to the profile");
+      checkPhotoControls(activity, title);
       Api.request(owner, "/api/personal/manage", Api.object("action", "rename", "id", uploaded, "title", "QA personal photo"));
       JSONArray renamed = Api.request(owner, "/api/personal", null).json.getJSONArray("items");
       boolean correctTitle = false;
@@ -81,7 +85,8 @@ public final class PersonalTests extends Instrumentation {
       if (!correctTitle) throw new AssertionError("Renaming altered the original filename or failed");
       Api.request(owner, "/api/personal/manage", Api.object("action", "remove", "id", uploaded));
       image.delete();
-      String report = "PASS Android picker result, streamed upload, exact file size, refreshed TV grid, and title kept separate from file name\n";
+      String report = "PASS Android picker result, streamed upload, exact file size, refreshed TV grid, and title kept separate from file name\n"
+          + "PASS Native photo controls are reachable with the D-pad, fullscreen hides the toolbar, and Back restores it\n";
       if (playback) {
         checkPlayback(owner, activity);
         report += "PASS Shared player duration, five-second autoplay, folder boundary, and D-pad countdown cancellation\n";
@@ -92,6 +97,79 @@ public final class PersonalTests extends Instrumentation {
       output.putString("stream", android.util.Log.getStackTraceString(error));
       finish(Activity.RESULT_CANCELED, output);
     }
+  }
+
+  private void checkPhotoControls(Activity gallery, String title) throws Exception {
+    clickGridTitle(gallery, title);
+    Dialog viewer = (Dialog) field(gallery, "photoDialog");
+    if (viewer == null || !viewer.isShowing()) throw new AssertionError("Photo viewer did not open");
+    View controls = viewer.getWindow().getDecorView();
+    TextView full = waitFor(controls, "Fullscreen", true);
+    int[] screenLocation = new int[2];
+    full.getLocationOnScreen(screenLocation);
+    if (screenLocation[0] < 0 || screenLocation[0] + full.getWidth()
+        > gallery.getResources().getDisplayMetrics().widthPixels)
+      throw new AssertionError("Fullscreen control is clipped by the display edge");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+    for (int direction = 0; direction < 3; direction++) sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT);
+    waitForIdleSync();
+    if (!full.hasFocus()) throw new AssertionError("D-pad did not reach fullscreen");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+    waitForIdleSync();
+    if (full.isShown()) throw new AssertionError("Photo toolbar remained visible in fullscreen");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    waitForIdleSync();
+    if (!full.isShown() || !viewer.isShowing()) throw new AssertionError("Back did not restore photo controls");
+    ImageView photo = awaitPhoto(controls);
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+    waitForIdleSync();
+    float zoom = photo.getScaleX();
+    if (zoom <= 1f) throw new AssertionError("Up did not zoom at fit size");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);
+    waitForIdleSync();
+    float panned = photo.getTranslationY();
+    if (panned <= 0f || photo.getScaleX() != zoom)
+      throw new AssertionError("Up did not pan the zoomed photo at the same scale");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+    waitForIdleSync();
+    if (photo.getTranslationY() >= panned || photo.getScaleX() != zoom)
+      throw new AssertionError("Down did not pan in the opposite direction");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+    waitForIdleSync();
+    if (!waitFor(controls, "Zoom in", true).hasFocus())
+      throw new AssertionError("OK did not restore zoom control focus");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);
+    waitForIdleSync();
+    if (photo.getScaleX() <= zoom) throw new AssertionError("OK did not zoom from the toolbar");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN);
+    waitForIdleSync();
+    if (!((View) photo.getParent()).hasFocus()) throw new AssertionError("Down did not resume photo navigation");
+    sendKeyDownUpSync(KeyEvent.KEYCODE_BACK);
+    waitForIdleSync();
+    if (viewer.isShowing()) throw new AssertionError("Back did not return to the gallery");
+  }
+
+  private ImageView awaitPhoto(View root) throws Exception {
+    ImageView[] photo = new ImageView[1];
+    long deadline = SystemClock.uptimeMillis() + 12000;
+    do {
+      runOnMainSync(() -> photo[0] = loadedPhoto(root));
+      if (photo[0] != null) return photo[0];
+      Thread.sleep(150);
+    } while (SystemClock.uptimeMillis() < deadline);
+    throw new AssertionError("Photo never loaded");
+  }
+
+  private ImageView loadedPhoto(View view) {
+    if (view instanceof ImageView && ((ImageView) view).getDrawable() != null) return (ImageView) view;
+    if (view instanceof ViewGroup) {
+      ViewGroup group = (ViewGroup) view;
+      for (int i = 0; i < group.getChildCount(); i++) {
+        ImageView image = loadedPhoto(group.getChildAt(i));
+        if (image != null) return image;
+      }
+    }
+    return null;
   }
 
   private void checkPlayback(Api.Session owner, Activity gallery) throws Exception {
@@ -267,7 +345,9 @@ public final class PersonalTests extends Instrumentation {
   }
 
   private TextView find(View view, String text) {
-    if (view instanceof TextView && text.contentEquals(((TextView) view).getText())) return (TextView) view;
+    CharSequence description = view.getContentDescription();
+    if (view instanceof TextView && (text.contentEquals(((TextView) view).getText())
+        || description != null && text.contentEquals(description))) return (TextView) view;
     if (view instanceof ViewGroup) {
       ViewGroup group = (ViewGroup) view;
       for (int i = 0; i < group.getChildCount(); i++) {

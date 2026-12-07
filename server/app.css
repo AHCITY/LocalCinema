@@ -25,12 +25,21 @@ main{width:100%;margin:0;padding:0}main>:not(.featured){width:min(calc(100% - 2 
 .footer-note label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
 .footer-note input{accent-color:#c81038}
 body.effects-off *,body.effects-off *::before,body.effects-off *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
-.viewer-settings{width:min(380px,calc(100% - 26px));padding:20px}
-.viewer-settings header,.viewer-settings label{display:flex;justify-content:space-between;align-items:center;gap:14px}
-.viewer-settings header h2{margin:0}
-.viewer-settings label{margin-top:14px;padding:12px 0 0;border-top:1px solid var(--line);font-size:14px}
+.viewer-settings{width:min(530px,calc(100% - 26px));max-height:calc(100% - 26px);padding:clamp(16px,4vw,26px);border-radius:14px}
+.viewer-settings header,.viewer-setting-row,.viewer-volume-control{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.viewer-settings header h2{margin:0;font-size:clamp(20px,5vw,28px)}
+.viewer-settings-section{margin-top:18px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.viewer-settings-section h3{margin:0 0 6px;font-size:16px}
+.viewer-setting-row{min-height:52px;flex-wrap:wrap;font-size:14px}
+.viewer-setting-row+.viewer-setting-row{border-top:1px solid var(--line)}
+.viewer-settings label{font-weight:600}
+.viewer-settings p{margin:3px 0 0;color:var(--muted);font-size:12px}
 .viewer-settings input{accent-color:#e50914}
-.viewer-settings select{color:var(--text);background:var(--surface);border:1px solid var(--line);padding:7px}
+.viewer-settings input[type=checkbox]{width:21px;height:21px;margin:0;cursor:pointer}
+.viewer-settings select{max-width:100%;min-height:38px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:7px;font:inherit}
+.viewer-volume-control{gap:9px}
+.viewer-volume-control input{width:clamp(80px,24vw,140px);margin:0}
+.viewer-volume-control output{min-width:4ch;text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
 body:not(.effects-off) .player:not(.hidden){animation:lc-player-enter .16s ease-out}
 @keyframes lc-player-enter{from{opacity:.65}to{opacity:1}}
 @media(prefers-reduced-motion:no-preference){

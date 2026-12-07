@@ -64,7 +64,13 @@ footer{color:#989eb1}
 .diagnostic-filters{display:grid;grid-template-columns:1fr minmax(125px,180px);gap:14px}
 .diagnostic-filters input,.diagnostic-filters select{margin-top:6px}
 #diagnostic-log{height:clamp(220px,46vh,580px);overflow:auto;background:#131418;border:1px solid var(--line);border-radius:8px;padding:12px 16px;font-size:13px;color:var(--muted)}
-#diagnostic-log>div{display:grid;grid-template-columns:145px 62px 1fr;gap:8px;padding:6px 0;border-bottom:1px solid #25262d}
+#diagnostic-log>div{display:grid;grid-template-columns:145px 62px minmax(0,1fr);gap:8px;padding:6px 0;border-bottom:1px solid #25262d}
+#diagnostic-log>div>span{overflow-wrap:anywhere}
+@media(max-width:520px){
+  #diagnostic-log>div{grid-template-columns:minmax(0,1fr) auto}
+  #diagnostic-log>div>span{grid-column:1/-1}
+  .diagnostic-filters{grid-template-columns:1fr}
+}
 #diagnostic-log strong[data-level=Warning]{color:#efbf72}
 #diagnostic-log strong[data-level=Error]{color:#ff899b}
 .desktop-dialog{width:min(94vw,510px);max-height:90vh;color:var(--white);background:#191a20;border:1px solid #454652;border-radius:12px;padding:24px}
@@ -102,3 +108,8 @@ footer{color:#989eb1}
 .update-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-top:18px}
 body.effects-off *,body.effects-off *::before,body.effects-off *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
 @media(prefers-reduced-motion:no-preference){body:not(.effects-off) .desktop-dialog[open],body:not(.effects-off) .updates-dialog[open]{animation:dialog-in .19s ease-out}@keyframes dialog-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}}
+.folder-rows{display:grid;gap:8px;list-style:none;margin:12px 0;padding:0}
+.folder-rows:empty{display:none}
+.folder-rows li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px}
+.folder-rows li span{min-width:0;overflow-wrap:anywhere}
+.folder-rows li button{flex:none}

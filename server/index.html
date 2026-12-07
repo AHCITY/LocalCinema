@@ -59,7 +59,7 @@
       <p id="personal-notice" class="personal-notice" role="status"></p>
       <div id="personal-folders" class="personal-folders"></div>
       <div id="personal-cards" class="personal-cards" aria-label="Personal media files"></div>
-      <div class="personal-more"><button id="personal-next-page" class="secondary-button" type="button" hidden>Show more</button></div>
+      <div class="personal-more"><span id="personal-shown-count" hidden></span><button id="personal-next-page" class="secondary-button" type="button" hidden>Show more</button></div>
       <footer class="personal-options" id="personal-options" hidden><label><input id="personal-autoplay" type="checkbox"> Autoplay next video</label></footer>
     </section>
     <dialog id="personal-folder-dialog" class="details-dialog personal-dialog" aria-labelledby="personal-folder-title">
@@ -93,10 +93,16 @@
   <script src="/personal-library.js" defer></script>
   <script src="/bootstrap.js" defer></script>
   <dialog id="viewer-settings" class="details-dialog viewer-settings" aria-labelledby="viewer-settings-title">
-    <header><h2 id="viewer-settings-title">Settings</h2><button id="viewer-settings-close" type="button" class="secondary-button">Done</button></header>
-    <label><span>Advanced animations</span><input id="advanced-effects" type="checkbox"></label>
-    <label><span>Playback volume</span><input id="viewer-volume" type="range" min="0" max="1" step="0.05"></label>
-    <label><span>Video fit</span><select id="viewer-fit"><option value="auto">Automatic</option><option value="fit">Fit</option><option value="crop">Crop</option><option value="stretch">Stretch</option></select></label>
+    <header><h2 id="viewer-settings-title">Viewer settings</h2><button id="viewer-settings-close" type="button" class="secondary-button">Done</button></header>
+    <section class="viewer-settings-section" aria-labelledby="viewer-playback-title">
+      <h3 id="viewer-playback-title">Playback</h3>
+      <div class="viewer-setting-row"><label for="viewer-fit">Video fit</label><select id="viewer-fit"><option value="auto">Automatic</option><option value="fit">Fit entire picture</option><option value="crop">Fill screen</option><option value="stretch">Stretch</option></select></div>
+      <div class="viewer-setting-row"><label for="viewer-volume">Starting volume</label><div class="viewer-volume-control"><input id="viewer-volume" type="range" min="0" max="1" step="0.05"><output id="viewer-volume-value" for="viewer-volume">100%</output></div></div>
+    </section>
+    <section class="viewer-settings-section" aria-labelledby="viewer-appearance-title">
+      <h3 id="viewer-appearance-title">Appearance</h3>
+      <div class="viewer-setting-row"><div><label for="advanced-effects">Advanced animations</label><p id="viewer-motion-note">This preference applies on this device.</p></div><input id="advanced-effects" type="checkbox" aria-describedby="viewer-motion-note"></div>
+    </section>
   </dialog>
 </body>
 </html>

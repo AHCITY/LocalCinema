@@ -863,6 +863,8 @@
   function syncEffects(){
     effectsToggle.checked=effectsEnabled();
     effectsToggle.disabled=motionPreference.matches;
+    $('#viewer-motion-note').textContent=motionPreference.matches?
+      'Reduced motion is enabled on this device.':'This preference applies on this device.';
     document.body.classList.toggle('effects-off',!effectsToggle.checked);
   }
   syncEffects();
@@ -877,15 +879,20 @@
   settingsButton.className='icon-button';
   settingsButton.textContent='Settings';
   settingsButton.setAttribute('aria-haspopup','dialog');
+  settingsButton.setAttribute('aria-controls','viewer-settings');
   $('.top-actions').insertBefore(settingsButton,$('#profile-button'));
+  const viewerVolume=$('#viewer-volume');
+  const syncVolumeLabel=()=>{$('#viewer-volume-value').value=Math.round(Number(viewerVolume.value)*100)+'%';};
   settingsButton.onclick=()=>{
-    $('#viewer-volume').value=profileSettings.volume;
+    viewerVolume.value=profileSettings.volume;
+    syncVolumeLabel();
     $('#viewer-fit').value=profileSettings.fitMode;
-    $('#viewer-volume').disabled=$('#viewer-fit').disabled=!currentProfile;
+    viewerVolume.disabled=$('#viewer-fit').disabled=!currentProfile;
     viewerSettings.showModal();
   };
   $('#viewer-settings-close').onclick=()=>viewerSettings.close();
-  $('#viewer-volume').addEventListener('change',event=>saveProfileSettings({volume:Number(event.target.value)}));
+  viewerVolume.addEventListener('input',syncVolumeLabel);
+  viewerVolume.addEventListener('change',event=>saveProfileSettings({volume:Number(event.target.value)}));
   $('#viewer-fit').addEventListener('change',event=>selectVideoFitMode(event.target.value));
   function updatePortraitHint(){
     const hint=$('#portrait-hint');

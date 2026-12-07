@@ -46,8 +46,12 @@ public final class UiUpgradeTests extends Instrumentation {
     check(node("Cancel").isFocused(),"compact exit dialog focuses Cancel");
     sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER);await("Settings");
     click("More info");await("Movie details");capture("ui-details");check(node("Options")!=null,"movie management remains connected");
-    final Movie movie=(Movie)field(main,"selected");ActivityMonitor monitor=addMonitor(PlayerActivity.class.getName(),null,false);
-    runOnMainSync(new Runnable(){public void run(){main.startActivity(new Intent(main,PlayerActivity.class).putExtra("id",movie.id));}});
+    String classicId=null;
+    for(Movie movie:app.movies)if("Classic".equals(movie.raw.optString("name")))classicId=movie.id;
+    check(classicId!=null,"long playback fixture is available");
+    final String playbackId=classicId;
+    ActivityMonitor monitor=addMonitor(PlayerActivity.class.getName(),null,false);
+    runOnMainSync(new Runnable(){public void run(){main.startActivity(new Intent(main,PlayerActivity.class).putExtra("id",playbackId).putExtra("restart",true));}});
     final PlayerActivity player=(PlayerActivity)waitForMonitorWithTimeout(monitor,15000);check(player!=null,"restyled player opens");
     end=System.currentTimeMillis()+25000;while(!(Boolean)field(player,"ready")&&System.currentTimeMillis()<end)Thread.sleep(100);check((Boolean)field(player,"ready"),"native engine prepares with new controls");Thread.sleep(1200);
     check(field(player,"play") instanceof PlayerButton&&field(player,"gear") instanceof PlayerButton,"lightweight vector playback controls installed");check(field(player,"seek") instanceof CinemaSeekBar,"timeline uses circular drawing with one shared centerline");
@@ -62,7 +66,7 @@ public final class UiUpgradeTests extends Instrumentation {
     while((Integer)field(player,"position")<1000&&System.currentTimeMillis()<pictureEnd)Thread.sleep(100);
     long hideEnd=System.currentTimeMillis()+10000;
     while(controls.getVisibility()==View.VISIBLE&&System.currentTimeMillis()<hideEnd)Thread.sleep(100);
-    check(controls.getVisibility()!=View.VISIBLE,"playing controls autohide");
+    check(controls.getVisibility()!=View.VISIBLE,"playing controls autohide (position="+field(player,"position")+", duration="+field(player,"duration")+", playing="+field(player,"playing")+")");
     sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_UP);waitForIdleSync();
     check(controls.getVisibility()==View.VISIBLE&&(Boolean)field(player,"playing"),"Up reveals controls without pausing");
     hideEnd=System.currentTimeMillis()+10000;

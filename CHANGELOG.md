@@ -1,5 +1,12 @@
 # Changes
 
+## 1.5.5
+
+- Pan zoomed photos with a pointer or a TV remote. The viewer keeps the image frame fixed, hides the background scrollbar, and handles Close during its opening animation.
+- Refined viewer Settings, Android TV controls and the Windows tray menu. Personal Media displays 144 items per desktop batch with lazy thumbnails.
+- Add and remove Main Library folders across drives. Personal Media supports linked folders for an individual profile or All profiles, including future profiles.
+- Strengthened PIN throttling, first-run setup concurrency and desktop native bridge origin checks. Improved server settings, diagnostics and folder status handling.
+
 ## 1.5.4
 
 - Added wheel, button and remote-key zoom, panning and a fullscreen photo viewer with a toolbar that stays out of the way.

@@ -6,6 +6,7 @@ import android.content.*;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,6 +16,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.*;
 import java.io.*;
@@ -777,18 +779,25 @@ public final class PersonalActivity extends Activity {
     Dialog dialog = new RemoteDebug.PointerDialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
     photoDialog = dialog;
     LinearLayout panel = Ui.column(this);
-    panel.setPadding(dp(24), dp(12), dp(24), dp(12));
+    boolean narrow = getResources().getDisplayMetrics().widthPixels < dp(510);
+    int sides = dp(narrow ? 12 : 24);
+    panel.setPadding(sides, dp(12), sides, dp(12));
     panel.setBackgroundColor(0xff09090c);
+    LinearLayout toolbar = Ui.column(this);
     LinearLayout header = Ui.row(this);
     TextView caption = Ui.heading(this, "");
     Ui.ellipsis(caption, 1);
-    header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
-    Button close = Ui.button(this, "Close", () -> dialog.dismiss());
+    if (narrow) toolbar.addView(caption);
+    else header.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
+    Button close = Ui.button(this, narrow ? "×" : "Close", () -> dialog.dismiss());
+    close.setContentDescription("Close photo");
     Ui.addButton(header, close);
-    panel.addView(header);
+    toolbar.addView(header);
+    panel.addView(toolbar);
     ImageView view = new ImageView(this);
     view.setScaleType(ImageView.ScaleType.FIT_CENTER);
     FrameLayout photoArea = new FrameLayout(this);
+    photoArea.setId(R.id.photo_area);
     photoArea.setFocusable(true);
     photoArea.addView(view,new FrameLayout.LayoutParams(-1,-1));
     panel.addView(photoArea, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -798,47 +807,82 @@ public final class PersonalActivity extends Activity {
     Button previous = Ui.button(this, "‹ Previous", () -> {});
     Button next = Ui.button(this, "Next ›", () -> {});
     TextView note = Ui.text(this, "", 14, Ui.MUTED);
+    TextView photoHint = Ui.text(this, "", 14, Ui.MUTED);
     note.setGravity(Gravity.CENTER);
-    note.setPadding(dp(12), 0, dp(12), 0);
+    note.setPadding(dp(8), 0, dp(8), 0);
+    Ui.ellipsis(note, 2);
     Ui.addButton(controls, previous);
-    controls.addView(note);
+    controls.addView(note, new LinearLayout.LayoutParams(0, -2, 1));
     Ui.addButton(controls, next);
-    panel.addView(controls);
+    panel.addView(controls, new LinearLayout.LayoutParams(Math.min(dp(420),
+        getResources().getDisplayMetrics().widthPixels - 2 * sides), -2));
+    ((LinearLayout.LayoutParams) controls.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
+    photoHint.setGravity(Gravity.CENTER);
+    photoHint.setPadding(0, dp(5), 0, 0);
+    photoHint.setVisibility(View.GONE);
+    panel.addView(photoHint);
     boolean motion=app.store.getBoolean("advancedEffects",false);
-    float[] scale={1f};
+    PhotoTransform transform = new PhotoTransform(view);
     boolean[] fullscreen={false};
-    Runnable zoomIn=()->{
-      scale[0]=Math.min(5f,scale[0]*1.25f);
-      scalePhoto(view,scale[0],motion);
+    Runnable updateHint = () -> {
+      boolean show = transform.zoomed() && !fullscreen[0];
+      photoHint.setVisibility(show ? View.VISIBLE : View.GONE);
+      photoHint.setText(show ? Math.round(transform.scale * 100) + "%  ·  Arrows to pan  ·  OK for controls" : "");
     };
-    Runnable zoomOut=()->{
-      scale[0]=Math.max(1f,scale[0]/1.25f);
-      scalePhoto(view,scale[0],motion);
-    };
-    Ui.addButton(header,Ui.button(this,"Zoom −",zoomOut));
-    Ui.addButton(header,Ui.button(this,"Zoom +",zoomIn));
+    Runnable zoomIn = () -> { transform.zoom(1.25f, motion); updateHint.run(); };
+    Runnable zoomOut = () -> { transform.zoom(1f / 1.25f, motion); updateHint.run(); };
+    Button smaller = Ui.button(this, narrow ? "−" : "Zoom −", zoomOut);
+    smaller.setContentDescription("Zoom out");
+    Ui.addButton(header, smaller);
+    Button larger = Ui.button(this, narrow ? "+" : "Zoom +", zoomIn);
+    larger.setContentDescription("Zoom in");
+    Ui.addButton(header, larger);
+    Window photoWindow = dialog.getWindow();
+    int normalSystemUi = photoWindow.getDecorView().getSystemUiVisibility();
     Runnable toggleFullscreen=()->{
       fullscreen[0]=!fullscreen[0];
       int visibility=fullscreen[0]?View.GONE:View.VISIBLE;
-      header.setVisibility(visibility);
+      toolbar.setVisibility(visibility);
       controls.setVisibility(visibility);
-      panel.setPadding(fullscreen[0]?0:dp(24),fullscreen[0]?0:dp(12),
-          fullscreen[0]?0:dp(24),fullscreen[0]?0:dp(12));
+      panel.setPadding(fullscreen[0]?0:sides,fullscreen[0]?0:dp(12),
+          fullscreen[0]?0:sides,fullscreen[0]?0:dp(12));
+      if (fullscreen[0]) Ui.full(photoWindow);
+      else photoWindow.getDecorView().setSystemUiVisibility(normalSystemUi);
+      updateHint.run();
       photoArea.requestFocus();
     };
-    Ui.addButton(header,Ui.button(this,"Fullscreen",toggleFullscreen));
+    Button full = Ui.button(this, narrow ? "⛶" : "Fullscreen", toggleFullscreen);
+    full.setContentDescription("Fullscreen");
+    Ui.addButton(header, full);
+    for (Button control : new Button[] {close, smaller, larger, full}) control.setNextFocusDownId(R.id.photo_area);
+    previous.setNextFocusUpId(R.id.photo_area);
+    next.setNextFocusUpId(R.id.photo_area);
+    photoArea.setOnClickListener(tap -> { if (fullscreen[0]) toggleFullscreen.run(); });
+    photoArea.addOnLayoutChangeListener((area, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+      if (transform.zoomed()) transform.apply(false);
+    });
+    if (narrow) {
+      for (int i=0; i<header.getChildCount(); i++) {
+        View button=header.getChildAt(i);
+        LinearLayout.LayoutParams params=(LinearLayout.LayoutParams) button.getLayoutParams();
+        params.width=0;
+        params.weight=1;
+        if (i==header.getChildCount()-1) params.rightMargin=0;
+        button.setMinimumWidth(0);
+      }
+    }
     Runnable[] pending = {null};
     long[] lastMove = {0};
     Runnable render = () -> {
       JSONObject item = photos.get(index[0]);
-      scale[0]=1f;
-      scalePhoto(view,1f,false);
+      transform.reset();
+      updateHint.run();
       caption.setText(title(item));
       previous.setEnabled(index[0] > 0);
       next.setEnabled(index[0] + 1 < photos.size());
       String preview=thumbnail(item);
       app.images.load(view, owner, preview, dp(640), dp(360));
-      view.setContentDescription(title(item));
+      photoArea.setContentDescription(title(item));
       int number = index[0] + 1, version = ++photoVersion;
       note.setText("Opening photo…");
       if(pending[0]!=null)ui.removeCallbacks(pending[0]);
@@ -852,6 +896,7 @@ public final class PersonalActivity extends Activity {
           }
           if(bitmap!=null){
             view.setTag("");view.setImageBitmap(bitmap);
+            if(transform.zoomed())transform.apply(false);
             if(motion){view.setAlpha(.85f);view.animate().alpha(1f).setDuration(130).start();}
           }
           note.setText(bitmap == null && preview.isEmpty()
@@ -872,7 +917,20 @@ public final class PersonalActivity extends Activity {
       if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
         if (event.getAction() == KeyEvent.ACTION_UP) {
           if (fullscreen[0]) toggleFullscreen.run();
-          else close.requestFocus();
+          if (transform.zoomed()) larger.requestFocus();
+          else if (!fullscreen[0]) close.requestFocus();
+        }
+        return true;
+      }
+      if (transform.zoomed() && key >= KeyEvent.KEYCODE_DPAD_UP && key <= KeyEvent.KEYCODE_DPAD_RIGHT) {
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+          float step = dp(event.getRepeatCount() >= 5 ? 52 : 28);
+          switch (key) {
+            case KeyEvent.KEYCODE_DPAD_LEFT: transform.pan(step, 0); break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: transform.pan(-step, 0); break;
+            case KeyEvent.KEYCODE_DPAD_UP: transform.pan(0, step); break;
+            case KeyEvent.KEYCODE_DPAD_DOWN: transform.pan(0, -step); break;
+          }
         }
         return true;
       }
@@ -903,16 +961,63 @@ public final class PersonalActivity extends Activity {
     });
     dialog.setContentView(panel);
     dialog.show();
-    dialog.getWindow().setLayout(-1, -1);
+    photoWindow.setLayout(-1, -1);
     photoArea.requestFocus();
     render.run();
   }
 
-  private void scalePhoto(ImageView image,float scale,boolean motion){
-    image.animate().cancel();
-    image.setAlpha(1f);
-    if(motion)image.animate().scaleX(scale).scaleY(scale).setDuration(110).start();
-    else {image.setScaleX(scale);image.setScaleY(scale);}
+  private static final class PhotoTransform {
+    private final ImageView image;
+    private float scale = 1f, x, y;
+
+    PhotoTransform(ImageView image) { this.image = image; }
+
+    boolean zoomed() { return scale > 1f; }
+
+    void reset() {
+      scale = 1f;
+      x = y = 0f;
+      apply(false);
+    }
+
+    void zoom(float factor, boolean motion) {
+      float next = Math.max(1f, Math.min(5f, scale * factor));
+      if (next < 1.01f) next = 1f;
+      x *= next / scale;
+      y *= next / scale;
+      scale = next;
+      apply(motion);
+    }
+
+    void pan(float dx, float dy) {
+      x += dx;
+      y += dy;
+      apply(false);
+    }
+
+    void apply(boolean motion) {
+      Drawable drawable = image.getDrawable();
+      int width = image.getWidth(), height = image.getHeight();
+      float boundX = 0f, boundY = 0f;
+      if (zoomed() && drawable != null && width > 0 && height > 0
+          && drawable.getIntrinsicWidth() > 0 && drawable.getIntrinsicHeight() > 0) {
+        float fit = Math.min((float) width / drawable.getIntrinsicWidth(), (float) height / drawable.getIntrinsicHeight());
+        boundX = Math.max(0f, (drawable.getIntrinsicWidth() * fit * scale - width) / 2f);
+        boundY = Math.max(0f, (drawable.getIntrinsicHeight() * fit * scale - height) / 2f);
+      }
+      x = Math.max(-boundX, Math.min(boundX, x));
+      y = Math.max(-boundY, Math.min(boundY, y));
+      image.animate().cancel();
+      image.setAlpha(1f);
+      if (motion) {
+        image.animate().scaleX(scale).scaleY(scale).translationX(x).translationY(y).setDuration(110).start();
+      } else {
+        image.setScaleX(scale);
+        image.setScaleY(scale);
+        image.setTranslationX(x);
+        image.setTranslationY(y);
+      }
+    }
   }
 
   private Bitmap decodePhoto(String id, int version) {

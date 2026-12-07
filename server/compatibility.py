@@ -22,7 +22,7 @@ def compatible_file(data_dir,item):
     return None
 
 
-def plan(root,filename,data_dir,tools=''):
+def plan(root,filename,data_dir,tools='', *, namespaced=False):
     root=Path(root).resolve();source=Path(filename).resolve(strict=True)
     try:relative=source.relative_to(root).as_posix()
     except ValueError:raise ValueError('Choose a video inside your media folder.') from None
@@ -45,7 +45,7 @@ def plan(root,filename,data_dir,tools=''):
     if probe.returncode or not videos:raise ValueError('No usable video stream was found.')
     video=videos[0];audio=[a for a in streams if a.get('codec_type')=='audio']
     subtitles=[a for a in streams if a.get('codec_type')=='subtitle' and a.get('codec_name') in ('subrip','srt','ass','ssa','webvtt','mov_text','text')]
-    key=hashlib.sha256(relative.encode('utf-8')).hexdigest()
+    key=hashlib.sha256((f'{root}\0{relative}' if namespaced else relative).encode('utf-8')).hexdigest()
     folder=Path(data_dir)/'compatible';folder.mkdir(parents=True,exist_ok=True)
     temp=folder/(key+'.working.mp4');target=folder/(key+'.mp4')
     if temp.exists():raise ValueError('A working copy already exists. Remove that unfinished copy after confirming no preparation is running.')
