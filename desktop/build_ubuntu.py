@@ -6,7 +6,7 @@ from Ubuntu's package manager, not a Windows binary or a bundled browser.
 import gzip
 import importlib.metadata as metadata
 import io
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import tarfile
 
 HERE = Path(__file__).resolve().parent
@@ -16,9 +16,16 @@ OUT = HERE / 'dist/ubuntu'
 OUT.mkdir(parents=True, exist_ok=True)
 
 
-def archive(files):
+def archive(files, *, include_directories=False):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode='w:gz', format=tarfile.PAX_FORMAT) as tar:
+        if include_directories:
+            directories = {str(parent) for name in files for parent in PurePosixPath(name).parents if str(parent) != '.'}
+            for name in sorted(directories):
+                entry = tarfile.TarInfo(name)
+                entry.type = tarfile.DIRTYPE
+                entry.mode = 0o755
+                tar.addfile(entry)
         for name, (content, executable) in sorted(files.items()):
             info = tarfile.TarInfo(name)
             info.size = len(content)
@@ -36,7 +43,8 @@ def deb(name, depends, description, files, recommends=''):
     if recommends:
         control += f'Suggests: {recommends}\n'
     control += f'Homepage: https://github.com/AHCITY/LocalCinema\nDescription: {description}\n'
-    members = [('debian-binary', b'2.0\n'), ('control.tar.gz', archive({'control': (control.encode(), False)})), ('data.tar.gz', archive(files))]
+    members = [('debian-binary', b'2.0\n'), ('control.tar.gz', archive({'control': (control.encode(), False)})),
+               ('data.tar.gz', archive(files, include_directories=True))]
     target = OUT / f'{name}_{VERSION}_all.deb'
     with target.open('wb') as file:
         file.write(b'!<arch>\n')
